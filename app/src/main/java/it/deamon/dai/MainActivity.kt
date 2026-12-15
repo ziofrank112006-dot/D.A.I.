@@ -146,24 +146,28 @@ private fun DeamonApp(onSpeak: (String) -> Unit, onStopSpeech: () -> Unit) {
                         Text("D.A.I. / DEAMON", color = Color.White, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
                         Text("NEURAL INTERFACE", color = Color(0xFF92929B), fontSize = 10.sp, letterSpacing = 2.sp)
                     }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text("● STATUS: ONLINE", color = Color(0xFF8DFF9A), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        Text("SECURE LINK · CLOUD AI", color = Color(0xFF72C8C8), fontSize = 9.sp)
-                        Text("CORE v1.1 · ANDROID", color = Color.LightGray, fontSize = 9.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text("● STATUS: ONLINE", color = Color(0xFF8DFF9A), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("SECURE LINK · CLOUD AI", color = Color(0xFF72C8C8), fontSize = 9.sp)
+                            Text("CORE v1.2 · ANDROID", color = Color.LightGray, fontSize = 9.sp)
+                        }
+                        TextButton(onClick = { showChat = !showChat }) { Text("CHAT", color = Color(0xFFFF858A), fontSize = 11.sp) }
+                        TextButton(onClick = { draftEndpoint = endpoint; showSettings = true }) { Text("⚙", color = Color.White, fontSize = 18.sp) }
                     }
                 }
                 Spacer(Modifier.height(10.dp))
                 Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0x66050004)), contentAlignment = Alignment.Center) {
-                    NeuralCore(busy)
-                    Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(status, color = Color(0xFFFF737B), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                        Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Button(onClick = startListening, enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF9D151F))) { Text("🎙 PARLA") }
-                            OutlinedButton(onClick = { showChat = !showChat }) { Text(if (showChat) "CHIUDI CHAT" else "CHAT AI") }
-                            OutlinedButton(onClick = { draftEndpoint = endpoint; showSettings = true }) { Text("⚙") }
+                    Row(Modifier.fillMaxWidth().align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.width(76.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            FilledTonalButton(onClick = startListening, enabled = !busy, modifier = Modifier.size(64.dp), shape = RoundedCornerShape(22.dp), contentPadding = PaddingValues(4.dp), colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFF9D151F))) {
+                                Text("🎙", fontSize = 25.sp)
+                            }
+                            Text("PARLA", color = Color(0xFFFF858A), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { NeuralCore(busy) }
                     }
+                    Text(status, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp), color = Color(0xFFFF737B), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 }
                 if (showChat) {
                     Spacer(Modifier.height(8.dp))
