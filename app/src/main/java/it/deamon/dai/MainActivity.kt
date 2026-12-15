@@ -3,6 +3,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.app.role.RoleManager
 import android.os.Bundle
 import android.speech.SpeechRecognizer
 import android.speech.RecognitionListener
@@ -89,6 +90,7 @@ private fun DeamonApp(onSpeak: (String) -> Unit, onStopSpeech: () -> Unit) {
     var endpoint by remember { mutableStateOf(prefs.getString("endpoint", "") ?: "") }
     var draftEndpoint by remember { mutableStateOf(endpoint) }
     var showSettings by remember { mutableStateOf(false) }
+    val dialerRoleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result -> status = if (result.resultCode == Activity.RESULT_OK) "D.A.I. È L’APP TELEFONO PREDEFINITA" else "IMPOSTAZIONE APP TELEFONO NON COMPLETATA" }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("SISTEMA ATTIVO — IN ATTESA DI COMANDO") }
     val messages = remember { mutableStateListOf(ChatMessage("assistant", "DEAMON online. Sono pronto: dimmi cosa devo fare.")) }
@@ -223,6 +225,7 @@ private fun DeamonApp(onSpeak: (String) -> Unit, onStopSpeech: () -> Unit) {
             AlertDialog(onDismissRequest = { showSettings = false }, title = { Text("CERVELLO CLOUD") },
                 text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Inserisci l'indirizzo HTTPS del server DEAMON. Le chiavi AI restano sul cloud.")
+                    TextButton(onClick = { val rm = context.getSystemService(RoleManager::class.java); if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_DIALER)) dialerRoleLauncher.launch(rm.createRequestRoleIntent(RoleManager.ROLE_DIALER)) else status = "RUOLO TELEFONO NON DISPONIBILE" }) { Text("IMPOSTA D.A.I. COME APP TELEFONO") }
                     OutlinedTextField(value = draftEndpoint, onValueChange = { draftEndpoint = it }, label = { Text("URL server HTTPS") }, singleLine = true)
                 } },
                 confirmButton = { TextButton(onClick = {
