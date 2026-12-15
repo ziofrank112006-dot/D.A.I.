@@ -1,5 +1,11 @@
 package it.deamon.dai
 import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.Manifest
+import android.os.Build
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -36,13 +42,42 @@ class DeamonInCallService : InCallService() {
     if (state == Call.STATE_DISCONNECTED) { DeamonCallState.call = null; CallScreenActivity.closeScreen() } else { CallScreenActivity.updateCallState(state) }
    }
   })
-  if (call.state == Call.STATE_RINGING) startActivity(Intent(this, CallScreenActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+  if (call.state == Call.STATE_RINGING) showIncomingCall(call)
  }
  override fun onCallRemoved(call: Call) {
   if (DeamonCallState.call === call) DeamonCallState.call = null
   CallScreenActivity.closeScreen()
+  (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(INCOMING_CALL_NOTIFICATION)
   super.onCallRemoved(call)
  }
+}
+private const val INCOMING_CALL_CHANNEL = "deamon_incoming_calls"
+private const val INCOMING_CALL_NOTIFICATION = 4107
+
+private fun InCallService.showIncomingCall(call: Call) {
+ val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+ if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+  manager.createNotificationChannel(NotificationChannel(INCOMING_CALL_CHANNEL, "Chiamate in arrivo", NotificationManager.IMPORTANCE_HIGH).apply {
+   description = "Avvisi per le chiamate telefoniche in arrivo"
+   lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+  })
+ }
+ val screenIntent = Intent(this, CallScreenActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+ val pending = PendingIntent.getActivity(this, INCOMING_CALL_NOTIFICATION, screenIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+ val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, INCOMING_CALL_CHANNEL) else Notification.Builder(this)
+ val notification = builder.setSmallIcon(android.R.drawable.sym_call_incoming)
+  .setContentTitle("DEMON · Chiamata in arrivo")
+  .setContentText(DeamonCallState.caller)
+  .setCategory(Notification.CATEGORY_CALL)
+  .setPriority(Notification.PRIORITY_MAX)
+  .setVisibility(Notification.VISIBILITY_PUBLIC)
+  .setOngoing(true)
+  .setAutoCancel(false)
+  .setFullScreenIntent(pending, true)
+  .setContentIntent(pending)
+  .build()
+ manager.notify(INCOMING_CALL_NOTIFICATION, notification)
+ runCatching { startActivity(screenIntent) }
 }
 private fun resolveCaller(context: Context, number: String): String {
  if (number.isBlank()) return "Numero sconosciuto"
@@ -82,6 +117,11 @@ class CallScreenActivity : Activity(), TextToSpeech.OnInitListener {
   }
  }
  private fun listen() {
+  if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+   status.text = "Autorizza il microfono per rispondere a voce"
+   requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 4108)
+   return
+  }
   if(!SpeechRecognizer.isRecognitionAvailable(this)) { status.text="Riconoscimento vocale non disponibile"; return }
   recognizer?.destroy()
   recognizer=SpeechRecognizer.createSpeechRecognizer(this).also { sr ->
@@ -105,6 +145,13 @@ class CallScreenActivity : Activity(), TextToSpeech.OnInitListener {
  private fun answer() { DeamonCallState.call?.answer(android.telecom.VideoProfile.STATE_AUDIO_ONLY); status.text="CHIAMATA IN CORSO" }
  private fun reject() { DeamonCallState.call?.reject(false,null); finish() }
  private fun endCall() { DeamonCallState.call?.disconnect(); finish() }
+ override fun onRequestPermissionsResult(requestCode:Int, permissions:Array<out String>, grantResults:IntArray) {
+  super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+  if (requestCode == 4108) {
+   if (grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) listen()
+   else status.text = "Microfono non autorizzato: usa i pulsanti"
+  }
+ }
  override fun onDestroy() { recognizer?.destroy(); tts?.stop(); tts?.shutdown(); current=null; super.onDestroy() }
  companion object {
   @Volatile private var current:CallScreenActivity?=null
