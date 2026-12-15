@@ -1,0 +1,120 @@
+package it.deamon.dai
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.RecognitionListener
+import android.telecom.Call
+import android.telecom.InCallService
+import android.telecom.TelecomManager
+import android.provider.ContactsContract
+import android.view.Gravity
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.EditText
+import android.text.InputType
+import android.speech.tts.TextToSpeech
+import java.util.Locale
+
+object DeamonCallState {
+ @Volatile var call: Call? = null
+ @Volatile var caller: String = "Numero sconosciuto"
+}
+class DeamonInCallService : InCallService() {
+ override fun onCallAdded(call: Call) {
+  super.onCallAdded(call)
+  DeamonCallState.call = call
+  DeamonCallState.caller = resolveCaller(this, call.details.handle?.schemeSpecificPart.orEmpty())
+  call.registerCallback(object : Call.Callback() {
+   override fun onStateChanged(call: Call, state: Int) {
+    if (state == Call.STATE_DISCONNECTED) { DeamonCallState.call = null; CallScreenActivity.closeScreen() }
+   }
+  })
+  if (call.state == Call.STATE_RINGING) startActivity(Intent(this, CallScreenActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+ }
+ override fun onCallRemoved(call: Call) {
+  if (DeamonCallState.call === call) DeamonCallState.call = null
+  CallScreenActivity.closeScreen()
+  super.onCallRemoved(call)
+ }
+}
+private fun resolveCaller(context: Context, number: String): String {
+ if (number.isBlank()) return "Numero sconosciuto"
+ return try {
+  val uri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number))
+  context.contentResolver.query(uri, arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME), null, null, null)?.use {
+   if (it.moveToFirst()) it.getString(0)?.takeIf { n -> n.isNotBlank() } ?: number else number
+  } ?: number
+ } catch (_: Exception) { number }
+}
+class CallScreenActivity : Activity(), TextToSpeech.OnInitListener {
+ private var tts: TextToSpeech? = null
+ private var recognizer: SpeechRecognizer? = null
+ private lateinit var status: TextView
+ private var promptDone = false
+ override fun onCreate(savedInstanceState: Bundle?) {
+  super.onCreate(savedInstanceState)
+  window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+  if (android.os.Build.VERSION.SDK_INT >= 27) setShowWhenLocked(true)
+  val root = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER; setPadding(28,36,28,36); setBackgroundColor(0xFF09090D.toInt()) }
+  root.addView(TextView(this).apply { text="D.A.I. · CHIAMATA IN ARRIVO"; textSize=20f; setTextColor(0xFFFF555D.toInt()); gravity=Gravity.CENTER })
+  root.addView(TextView(this).apply { text=DeamonCallState.caller; textSize=28f; setTextColor(-1); gravity=Gravity.CENTER })
+  status=TextView(this).apply { text="Vuoi accettare o rifiutare?"; textSize=18f; setTextColor(0xFFFF7777.toInt()); gravity=Gravity.CENTER }
+  root.addView(status)
+  root.addView(button("ACCETTA") { answer() })
+  root.addView(button("RIFIUTA") { reject() })
+  root.addView(button("ASCOLTA COMANDO VOCALE") { listen() })
+  setContentView(root)
+  tts=TextToSpeech(this,this)
+ }
+ private fun button(label:String, action:()->Unit)=Button(this).apply { text=label; setOnClickListener { action() }; layoutParams=LinearLayout.LayoutParams(-1,-2).apply { topMargin=12 } }
+ override fun onInit(result:Int) {
+  if(result==TextToSpeech.SUCCESS) {
+   tts?.language=Locale.ITALIAN; tts?.setPitch(0.82f); tts?.setSpeechRate(0.95f)
+   if(!promptDone) { promptDone=true; tts?.speak("Ti sta chiamando "+DeamonCallState.caller+". Vuoi accettare o rifiutare?",TextToSpeech.QUEUE_FLUSH,null,"incoming_call") }
+  }
+ }
+ private fun listen() {
+  if(!SpeechRecognizer.isRecognitionAvailable(this)) { status.text="Riconoscimento vocale non disponibile"; return }
+  recognizer?.destroy()
+  recognizer=SpeechRecognizer.createSpeechRecognizer(this).also { sr ->
+   sr.setRecognitionListener(object:RecognitionListener {
+    override fun onReadyForSpeech(params:Bundle?) { status.text="Ti ascolto: accetta o rifiuta" }
+    override fun onBeginningOfSpeech() {}
+    override fun onRmsChanged(rmsdB:Float) {}
+    override fun onBufferReceived(buffer:ByteArray?) {}
+    override fun onEndOfSpeech() { status.text="Controllo comando..." }
+    override fun onError(error:Int) { status.text="Non ho capito. Riprova o usa i pulsanti." }
+    override fun onResults(results:Bundle?) {
+     val said=results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.lowercase(Locale.ITALIAN).orEmpty()
+     when { said.contains("accetta")||said.contains("rispondi")->answer(); said.contains("rifiuta")||said.contains("riaggancia")||said.contains("stacca")->reject(); else->status.text="Di' accetta oppure rifiuta." }
+    }
+    override fun onPartialResults(partialResults:Bundle?) {}
+    override fun onEvent(eventType:Int,params:Bundle?) {}
+   })
+   sr.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply { putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM); putExtra(RecognizerIntent.EXTRA_LANGUAGE,"it-IT") })
+  }
+ }
+ private fun answer() { DeamonCallState.call?.answer(android.telecom.VideoProfile.STATE_AUDIO_ONLY); finish() }
+ private fun reject() { DeamonCallState.call?.reject(false,null); finish() }
+ override fun onDestroy() { recognizer?.destroy(); tts?.stop(); tts?.shutdown(); current=null; super.onDestroy() }
+ companion object {
+  @Volatile private var current:CallScreenActivity?=null
+  fun closeScreen() { current?.runOnUiThread { current?.finish() } }
+ }
+ override fun onStart() { super.onStart(); current=this }
+}
+class DialerActivity : Activity() {
+ override fun onCreate(savedInstanceState:Bundle?) {
+  super.onCreate(savedInstanceState)
+  val number=intent.data?.schemeSpecificPart.orEmpty()
+  val field=EditText(this).apply { inputType=InputType.TYPE_CLASS_PHONE; setText(number); textSize=24f }
+  val call=Button(this).apply { text="CHIAMA"; setOnClickListener { (getSystemService(TELECOM_SERVICE) as TelecomManager).placeCall(Uri.fromParts("tel",field.text.toString(),null),Bundle()); finish() } }
+  setContentView(LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER; setPadding(24,24,24,24); addView(TextView(this@DialerActivity).apply { text="D.A.I. · TELEFONO"; textSize=22f }); addView(field); addView(call) })
+ }
+}
