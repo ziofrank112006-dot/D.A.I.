@@ -12,6 +12,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -158,15 +159,7 @@ private fun DeamonApp(onSpeak: (String) -> Unit, onStopSpeech: () -> Unit) {
                 Spacer(Modifier.height(10.dp))
                 Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0x66050004)), contentAlignment = Alignment.Center) {
                     Box(Modifier.fillMaxWidth().align(Alignment.Center), contentAlignment = Alignment.Center) {
-                        NeuralCore(busy)
-                        FilledTonalButton(
-                            onClick = startListening,
-                            enabled = !busy,
-                            modifier = Modifier.size(58.dp),
-                            shape = RoundedCornerShape(50),
-                            contentPadding = PaddingValues(4.dp),
-                            colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFF9D151F), contentColor = Color.White)
-                        ) { Text("🎙", fontSize = 25.sp) }
+                        NeuralCore(busy, startListening)
                     }
                     Text(status, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp), color = Color(0xFFFF737B), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 }
@@ -191,7 +184,7 @@ private fun DeamonApp(onSpeak: (String) -> Unit, onStopSpeech: () -> Unit) {
 }
 
 @Composable
-private fun NeuralCore(busy: Boolean) {
+private fun NeuralCore(busy: Boolean, onCoreClick: () -> Unit) {
     val transition = rememberInfiniteTransition(label = "core")
     val rotation by transition.animateFloat(0f, 360f, infiniteRepeatable(tween(18000, easing = LinearEasing)), label = "rotation")
     val pulse by transition.animateFloat(0.82f, 1.08f, infiniteRepeatable(tween(1600), RepeatMode.Reverse), label = "pulse")
@@ -199,7 +192,7 @@ private fun NeuralCore(busy: Boolean) {
         Text("DEAMON", color = Color(0xFFFF555D), fontSize = 30.sp, fontWeight = FontWeight.Black, letterSpacing = 8.sp)
         Text(if (busy) "NEURAL PROCESSING" else "ENERGIA", color = Color(0xFFFF6B70), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 4.sp)
         Spacer(Modifier.height(8.dp))
-        Canvas(Modifier.fillMaxWidth().height(310.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(310.dp).clickable(enabled = !busy, onClick = onCoreClick)) {
             val c = Offset(size.width / 2f, size.height / 2f)
             val radius = size.minDimension * 0.43f
             drawCircle(Brush.radialGradient(listOf(Color(0x66FF252D), Color(0x22A00012), Color.Transparent), c, radius * 1.25f), radius * 1.25f, c)
