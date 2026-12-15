@@ -18,6 +18,7 @@ import android.speech.SpeechRecognizer.ERROR_NO_MATCH
 import android.speech.SpeechRecognizer.ERROR_RECOGNIZER_BUSY
 import android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -59,6 +60,7 @@ private val dark = Color(0xFF07070A)
 
 class MainActivity : ComponentActivity() {
     private var tts: TextToSpeech? = null
+    private var speechFinished: (() -> Unit)? = null
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         tts = TextToSpeech(this) { result ->
@@ -72,12 +74,35 @@ class MainActivity : ComponentActivity() {
                 if (male != null) engine.voice = male
                 engine.setPitch(0.78f)
                 engine.setSpeechRate(0.94f)
+                engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {}
+                    override fun onDone(utteranceId: String?) {
+                        if (utteranceId == "deamon_confirm") runOnUiThread {
+                            val callback = speechFinished
+                            speechFinished = null
+                            callback?.invoke()
+                        }
+                    }
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) {
+                        if (utteranceId == "deamon_confirm") runOnUiThread {
+                            val callback = speechFinished
+                            speechFinished = null
+                            callback?.invoke()
+                        }
+                    }
+                })
             }
         }
         setContent {
             DeamonApp(
                 onSpeak = { tts?.speak(it, TextToSpeech.QUEUE_FLUSH, null, "deamon_reply") },
-                onStopSpeech = { tts?.stop() }
+                onSpeakAndThen = { message, after ->
+                    speechFinished = after
+                    tts?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "deamon_confirm")
+                        ?: run { speechFinished = null; after() }
+                },
+                onStopSpeech = { tts?.stop(); speechFinished = null }
             )
         }
     }
@@ -86,7 +111,7 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DeamonApp(onSpeak: (String) -> Unit, onStopSpeech: () -> Unit) {
+private fun DeamonApp(onSpeak: (String) -> Unit, onSpeakAndThen: (String, () -> Unit) -> Unit, onStopSpeech: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("deamon", 0) }
     val contactsPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { } 
@@ -111,13 +136,14 @@ private fun DeamonApp(onSpeak: (String) -> Unit, onStopSpeech: () -> Unit) {
         }
     }
     val messages = remember { mutableStateListOf(ChatMessage("assistant", "DEMON online. Sono pronto: dimmi cosa devo fare.")) }
+    var startListeningAction: (() -> Unit)? = null
 
     val submitMessage: (String) -> Unit = { raw ->
         val question = raw.trim()
         if (question.isNotEmpty()) {
             val command = question.lowercase(Locale.ITALIAN).replace("’", "'").removePrefix("deamon ").trim()
             when {
-                pendingCallNumber != null && listOf("si", "sì", "confermo", "vai", "procedi").contains(command) -> {
+                pendingCallNumber != null && (listOf("si", "sì", "confermo", "vai", "procedi", "si chiama", "sì chiama").contains(command) || command.startsWith("si chiama ") || command.startsWith("sì chiama ")) -> {
                     val number = pendingCallNumber
                     if (!number.isNullOrBlank()) {
                         if (ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) {
@@ -135,8 +161,8 @@ private fun DeamonApp(onSpeak: (String) -> Unit, onStopSpeech: () -> Unit) {
                     status = "CHIAMATA ANNULLATA"; onSpeak("Va bene, non chiamo.")
                 }
                 pendingCallNumber != null -> {
-                    onSpeak("Non ho capito. Dimmi sì per chiamare oppure no per annullare.")
-                    status = "IN ATTESA DI CONFERMA VOCALE"
+                    onSpeakAndThen("Non ho capito. Di' sì, chiama per confermare oppure non chiamare per annullare.") { startListeningAction?.invoke() }
+                    status = "IN ATTESA DI CONFERMA VOCALE · MICROFONO ATTIVO"
                 }
                 command.startsWith("chiama ") || command.startsWith("chiama il ") || command.startsWith("telefona a ") || command.startsWith("fai una chiamata a ") -> {
                     val target = command.removePrefix("fai una chiamata a ").removePrefix("telefona a ").removePrefix("chiama il ").removePrefix("chiama ").trim()
@@ -145,7 +171,7 @@ private fun DeamonApp(onSpeak: (String) -> Unit, onStopSpeech: () -> Unit) {
                         pendingCallNumber = number
                         pendingCallName = target
                         status = "IN ATTESA DI CONFERMA VOCALE"
-                        onSpeak("Sono DEMON. Vuoi che chiami $target? Di' sì per confermare oppure no per annullare.")
+                        onSpeakAndThen("Sono DEMON. Vuoi che chiami $target? Di' sì, chiama per confermare oppure non chiamare per annullare.") { startListeningAction?.invoke() }
                     } else {
                         val error = "Non trovo il numero di $target nei contatti. Prova a dire il numero completo."
                         status = "CONTATTO NON TROVATO"; messages.add(ChatMessage("assistant", error)); onSpeak(error)
@@ -200,6 +226,11 @@ private fun DeamonApp(onSpeak: (String) -> Unit, onStopSpeech: () -> Unit) {
                 override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEndOfSpeech() { latestStatus("ELABORAZIONE VOCALE") }
                 override fun onError(error: Int) {
+                    if (pendingCallNumber != null && (error == ERROR_NO_MATCH || error == ERROR_SPEECH_TIMEOUT)) {
+                        latestStatus("IN ATTESA DI CONFERMA · RIPROVA A DIRE SÌ, CHIAMA O NON CHIAMARE")
+                        startListeningAction?.invoke()
+                        return
+                    }
                     val message = when (error) {
                         ERROR_NO_MATCH, ERROR_SPEECH_TIMEOUT -> "NON HO CAPITO · TOCCA IL NUCLEO PER RIPROVARE"
                         ERROR_INSUFFICIENT_PERMISSIONS -> "PERMESSO MICROFONO NEGATO"
@@ -214,6 +245,7 @@ private fun DeamonApp(onSpeak: (String) -> Unit, onStopSpeech: () -> Unit) {
                 override fun onResults(results: Bundle?) {
                     val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                     if (!spoken.isNullOrBlank()) latestSubmit(spoken)
+                    else if (pendingCallNumber != null) startListeningAction?.invoke()
                     else latestStatus("VOCE NON RICONOSCIUTA · RIPROVA")
                 }
                 override fun onPartialResults(partialResults: Bundle?) {}
@@ -243,6 +275,7 @@ private fun DeamonApp(onSpeak: (String) -> Unit, onStopSpeech: () -> Unit) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) beginListening()
         else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
+    startListeningAction = startListening
 
     MaterialTheme(colorScheme = darkColorScheme(primary = red, secondary = Color(0xFFFF7777), background = dark, surface = Color(0xFF101014))) {
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF09090D), dark, Color(0xFF160609))))) {
