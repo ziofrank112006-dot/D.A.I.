@@ -97,20 +97,55 @@ private fun DeamonApp(onSpeak: (String) -> Unit, onStopSpeech: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("SISTEMA ATTIVO — IN ATTESA DI COMANDO") }
     val dialerRoleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result -> status = if (result.resultCode == Activity.RESULT_OK) "D.A.I. È L’APP TELEFONO PREDEFINITA" else "IMPOSTAZIONE APP TELEFONO NON COMPLETATA" }
-    val messages = remember { mutableStateListOf(ChatMessage("assistant", "DEAMON online. Sono pronto: dimmi cosa devo fare.")) }
+    var pendingCallNumber by remember { mutableStateOf<String?>(null) }
+    var pendingCallName by remember { mutableStateOf<String?>(null) }
+    val callPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val number = pendingCallNumber
+        if (granted && !number.isNullOrBlank()) {
+            runCatching { context.startActivity(Intent(Intent.ACTION_CALL, Uri.parse("tel:" + Uri.encode(number)))) }
+                .onSuccess { status = "CHIAMATA AVVIATA"; pendingCallNumber = null; pendingCallName = null }
+                .onFailure { status = "IMPOSSIBILE AVVIARE LA CHIAMATA"; onSpeak("Non riesco ad avviare la chiamata.") }
+        } else {
+            pendingCallNumber = null; pendingCallName = null
+            status = "CHIAMATA NON AUTORIZZATA"; onSpeak("Non ho il permesso per effettuare la chiamata.")
+        }
+    }
+    val messages = remember { mutableStateListOf(ChatMessage("assistant", "DEMON online. Sono pronto: dimmi cosa devo fare.")) }
 
     val submitMessage: (String) -> Unit = { raw ->
         val question = raw.trim()
         if (question.isNotEmpty()) {
             val command = question.lowercase(Locale.ITALIAN).replace("’", "'").removePrefix("deamon ").trim()
             when {
+                pendingCallNumber != null && listOf("si", "sì", "confermo", "vai", "procedi").contains(command) -> {
+                    val number = pendingCallNumber
+                    if (!number.isNullOrBlank()) {
+                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) {
+                            runCatching { context.startActivity(Intent(Intent.ACTION_CALL, Uri.parse("tel:" + Uri.encode(number)))) }
+                                .onSuccess { status = "CHIAMATA AVVIATA"; pendingCallNumber = null; pendingCallName = null }
+                                .onFailure { status = "IMPOSSIBILE AVVIARE LA CHIAMATA"; onSpeak("Non riesco ad avviare la chiamata.") }
+                        } else {
+                            onSpeak("Per effettuare la chiamata, autorizza D.A.I. a usare il telefono.")
+                            callPermissionLauncher.launch(Manifest.permission.CALL_PHONE)
+                        }
+                    }
+                }
+                pendingCallNumber != null && listOf("no", "annulla", "annullare", "non chiamare", "lascia perdere").contains(command) -> {
+                    pendingCallNumber = null; pendingCallName = null
+                    status = "CHIAMATA ANNULLATA"; onSpeak("Va bene, non chiamo.")
+                }
+                pendingCallNumber != null -> {
+                    onSpeak("Non ho capito. Dimmi sì per chiamare oppure no per annullare.")
+                    status = "IN ATTESA DI CONFERMA VOCALE"
+                }
                 command.startsWith("chiama ") || command.startsWith("chiama il ") || command.startsWith("telefona a ") || command.startsWith("fai una chiamata a ") -> {
                     val target = command.removePrefix("fai una chiamata a ").removePrefix("telefona a ").removePrefix("chiama il ").removePrefix("chiama ").trim()
                     val number = findContactNumber(context, target) ?: target.filter { it.isDigit() || it == '+' }
                     if (number.count { it.isDigit() } >= 5) {
-                        val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(number)))
-                        runCatching { context.startActivity(dialIntent); status = "APRO IL TELEFONO PER CHIAMARE $target" }
-                            .onFailure { status = "NON RIESCO AD APRIRE IL TELEFONO"; onSpeak("Non riesco ad aprire il telefono.") }
+                        pendingCallNumber = number
+                        pendingCallName = target
+                        status = "IN ATTESA DI CONFERMA VOCALE"
+                        onSpeak("Sono DEMON. Vuoi che chiami $target? Di' sì per confermare oppure no per annullare.")
                     } else {
                         val error = "Non trovo il numero di $target nei contatti. Prova a dire il numero completo."
                         status = "CONTATTO NON TROVATO"; messages.add(ChatMessage("assistant", error)); onSpeak(error)
@@ -119,7 +154,7 @@ private fun DeamonApp(onSpeak: (String) -> Unit, onStopSpeech: () -> Unit) {
                 command == "apri impostazioni" || command == "mostra impostazioni" || command == "impostazioni" -> { draftEndpoint = endpoint; showSettings = true; status = "APERTURA CONFIGURAZIONE CLOUD" }
                 command == "silenzio" || command == "ferma voce" || command == "stop voce" -> { onStopSpeech(); status = "SINTESI VOCALE INTERROTTA" }
                 command == "aiuto" || command == "quali comandi vocali" -> {
-                    val help = "Puoi parlare normalmente con me. Puoi dire: chiama seguito dal nome di un contatto o da un numero, apri impostazioni, oppure silenzio."
+                    val help = "Puoi parlare normalmente con DEMON. Puoi dire: chiama seguito dal nome di un contatto o da un numero; ti chiederò conferma a voce prima di chiamare. Puoi anche dire apri impostazioni oppure silenzio."
                     messages.add(ChatMessage("assistant", help)); onSpeak(help)
                 }
                 else -> {
