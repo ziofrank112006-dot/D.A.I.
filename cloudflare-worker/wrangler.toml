@@ -1,0 +1,7 @@
+name = "deamon-ai-gateway"
+main = "src/index.js"
+compatibility_date = "2026-12-15"
+
+[vars]
+GROQ_MODEL = "llama-3.3-70b-versatile"
+OPENROUTER_MODEL = "meta-llama/llama-3.3-70b-instruct:free"
