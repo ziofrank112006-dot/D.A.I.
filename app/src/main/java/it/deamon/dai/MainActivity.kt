@@ -92,9 +92,9 @@ private fun DeamonApp(onSpeak: (String) -> Unit, onStopSpeech: () -> Unit) {
     var endpoint by remember { mutableStateOf(prefs.getString("endpoint", "") ?: "") }
     var draftEndpoint by remember { mutableStateOf(endpoint) }
     var showSettings by remember { mutableStateOf(false) }
-    val dialerRoleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result -> status = if (result.resultCode == Activity.RESULT_OK) "D.A.I. È L’APP TELEFONO PREDEFINITA" else "IMPOSTAZIONE APP TELEFONO NON COMPLETATA" }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("SISTEMA ATTIVO — IN ATTESA DI COMANDO") }
+    val dialerRoleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result -> status = if (result.resultCode == Activity.RESULT_OK) "D.A.I. È L’APP TELEFONO PREDEFINITA" else "IMPOSTAZIONE APP TELEFONO NON COMPLETATA" }
     val messages = remember { mutableStateListOf(ChatMessage("assistant", "DEAMON online. Sono pronto: dimmi cosa devo fare.")) }
 
     val submitMessage: (String) -> Unit = { raw ->
