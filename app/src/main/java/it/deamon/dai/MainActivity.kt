@@ -87,6 +87,8 @@ class MainActivity : ComponentActivity() {
 private fun DeamonApp(onSpeak: (String) -> Unit, onStopSpeech: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("deamon", 0) }
+    val contactsPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { } 
+    LaunchedEffect(Unit) { if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS) }
     var endpoint by remember { mutableStateOf(prefs.getString("endpoint", "") ?: "") }
     var draftEndpoint by remember { mutableStateOf(endpoint) }
     var showSettings by remember { mutableStateOf(false) }
