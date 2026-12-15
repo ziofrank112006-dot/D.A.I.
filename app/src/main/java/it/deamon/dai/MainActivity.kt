@@ -39,14 +39,19 @@ class MainActivity : ComponentActivity() {
         tts = TextToSpeech(this) { result ->
             if (result == TextToSpeech.SUCCESS) tts?.language = Locale.ITALIAN
         }
-        setContent { DeamonApp { text -> tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "deamon_reply") } }
+        setContent {
+            DeamonApp(
+                onSpeak = { text -> tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "deamon_reply") },
+                onStopSpeech = { tts?.stop() }
+            )
+        }
     }
     override fun onDestroy() { tts?.stop(); tts?.shutdown(); super.onDestroy() }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DeamonApp(onSpeak: (String) -> Unit) {
+private fun DeamonApp(onSpeak: (String) -> Unit, onStopSpeech: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("deamon", 0) }
     var endpoint by remember { mutableStateOf(prefs.getString("endpoint", "") ?: "") }
@@ -54,13 +59,77 @@ private fun DeamonApp(onSpeak: (String) -> Unit) {
     var showSettings by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("Configura il server cloud per collegare il cervello AI.") }
-    val messages = remember { mutableStateListOf(ChatMessage("assistant", "Ciao! Sono DEAMON. Il mio corpo è sul telefono e il mio cervello AI vive nel cloud. Apri le impostazioni per configurare il server.")) }
+    var status by remember { mutableStateOf("Premi il microfono e parla con DEAMON.") }
+    val messages = remember { mutableStateListOf(ChatMessage("assistant", "Ciao! Sono DEAMON. Puoi scrivermi oppure premere il microfono per parlare. I comandi vocali locali disponibili sono: «apri impostazioni», «cancella testo», «aiuto» e «silenzio».")) }
+
+    val submitMessage: (String) -> Unit = { raw ->
+        val question = raw.trim()
+        if (question.isNotEmpty()) {
+            val command = question.lowercase(Locale.ITALIAN)
+                .replace("’", "'")
+                .removePrefix("deamon ").trim()
+            when (command) {
+                "apri impostazioni", "mostra impostazioni", "impostazioni" -> {
+                    draftEndpoint = endpoint
+                    showSettings = true
+                    status = "Apro le impostazioni."
+                }
+                "cancella testo", "cancella" -> {
+                    input = ""
+                    status = "Testo cancellato."
+                }
+                "silenzio", "ferma voce", "stop voce" -> {
+                    onStopSpeech()
+                    status = "Voce fermata."
+                }
+                "aiuto", "quali comandi vocali" -> {
+                    val help = "Puoi dire: apri impostazioni, cancella testo, silenzio. Per fare una domanda, parla normalmente e inviala a DEAMON."
+                    messages.add(ChatMessage("assistant", help))
+                    onSpeak(help)
+                    status = "Comandi vocali disponibili."
+                }
+                else -> {
+                    input = ""
+                    messages.add(ChatMessage("user", question))
+                    if (endpoint.isBlank()) {
+                        status = "Server cloud non configurato. Apri le impostazioni e inserisci l'indirizzo del server."
+                        messages.add(ChatMessage("assistant", "Non sono ancora collegato al cervello cloud. Configura prima il server nelle impostazioni ⚙."))
+                    } else {
+                        busy = true
+                        status = "DEAMON sta ascoltando il cervello cloud…"
+                        val history = JSONArray()
+                        messages.takeLast(20).forEach { m ->
+                            history.put(JSONObject().put("role", m.role).put("content", m.text))
+                        }
+                        network.execute {
+                            val result = callCloud(endpoint, history)
+                            (context as? Activity)?.runOnUiThread {
+                                busy = false
+                                if (result.first != null) {
+                                    val answer = result.first!!
+                                    messages.add(ChatMessage("assistant", answer))
+                                    status = "DEAMON online · " + (result.second ?: "AI cloud")
+                                    onSpeak(answer)
+                                } else {
+                                    val error = result.second ?: "Errore di collegamento."
+                                    messages.add(ChatMessage("assistant", error))
+                                    status = "Connessione non riuscita"
+                                    onSpeak(error)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
-            input = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
-        }
+            val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            if (!spoken.isNullOrBlank()) submitMessage(spoken)
+            else status = "Non ho riconosciuto la voce. Riprova."
+        } else status = "Ascolto terminato."
     }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) launchSpeech(speechLauncher) else status = "Permesso microfono negato."
@@ -69,7 +138,7 @@ private fun DeamonApp(onSpeak: (String) -> Unit) {
     MaterialTheme(colorScheme = darkColorScheme()) {
         Scaffold(topBar = {
             TopAppBar(
-                title = { Column { Text("D.A.I. – DEAMON"); Text("Corpo sul telefono · Cervello cloud", style = MaterialTheme.typography.labelSmall) } },
+                title = { Column { Text("D.A.I. – DEAMON"); Text("Comandi vocali · Cervello cloud", style = MaterialTheme.typography.labelSmall) } },
                 actions = { TextButton(onClick = { draftEndpoint = endpoint; showSettings = true }) { Text("⚙") } }
             )
         }) { padding ->
@@ -90,40 +159,12 @@ private fun DeamonApp(onSpeak: (String) -> Unit) {
                     if (busy) item { Text("DEAMON sta pensando…", style = MaterialTheme.typography.labelMedium) }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    IconButton(onClick = {
+                    FilledTonalButton(onClick = {
                         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) launchSpeech(speechLauncher)
                         else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                    }) { Text("🎙") }
+                    }, enabled = !busy) { Text("🎙 Parla") }
                     OutlinedTextField(value = input, onValueChange = { input = it }, modifier = Modifier.weight(1f), placeholder = { Text("Scrivi a DEAMON…") }, singleLine = true)
-                    Button(enabled = !busy && input.isNotBlank(), onClick = {
-                        val question = input.trim()
-                        input = ""
-                        messages.add(ChatMessage("user", question))
-                        if (endpoint.isBlank()) {
-                            status = "Server cloud non configurato. Apri le impostazioni ⚙."
-                        } else {
-                            busy = true
-                            status = "Contatto il cervello cloud…"
-                            val history = JSONArray()
-                            messages.takeLast(20).forEach { m ->
-                                history.put(JSONObject().put("role", m.role).put("content", m.text))
-                            }
-                            network.execute {
-                                val result = callCloud(endpoint, history)
-                                (context as? Activity)?.runOnUiThread {
-                                    busy = false
-                                    if (result.first != null) {
-                                        messages.add(ChatMessage("assistant", result.first!!))
-                                        status = "DEAMON online · " + (result.second ?: "AI cloud")
-                                        onSpeak(result.first!!)
-                                    } else {
-                                        messages.add(ChatMessage("assistant", result.second ?: "Errore di collegamento."))
-                                        status = "Connessione non riuscita"
-                                    }
-                                }
-                            }
-                        }
-                    }) { Text("Invia") }
+                    Button(enabled = !busy && input.isNotBlank(), onClick = { submitMessage(input) }) { Text("Invia") }
                 }
             }
         }
@@ -133,7 +174,7 @@ private fun DeamonApp(onSpeak: (String) -> Unit) {
                 title = { Text("Cervello cloud") },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Inserisci l'indirizzo HTTPS del tuo server DEAMON. Le chiavi dei servizi AI resteranno sul cloud, mai nell'app.")
+                        Text("Inserisci l'indirizzo HTTPS del server DEAMON. Le chiavi dei servizi AI restano sul cloud, mai nell'app.")
                         OutlinedTextField(value = draftEndpoint, onValueChange = { draftEndpoint = it }, label = { Text("URL server HTTPS") }, singleLine = true)
                         Text("Il server deve essere pubblicato e configurato prima che la chat AI funzioni.", style = MaterialTheme.typography.bodySmall)
                     }
