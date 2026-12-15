@@ -3,6 +3,8 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.provider.ContactsContract
+import android.net.Uri
 import android.app.role.RoleManager
 import android.os.Bundle
 import android.speech.SpeechRecognizer
@@ -101,11 +103,23 @@ private fun DeamonApp(onSpeak: (String) -> Unit, onStopSpeech: () -> Unit) {
         val question = raw.trim()
         if (question.isNotEmpty()) {
             val command = question.lowercase(Locale.ITALIAN).replace("’", "'").removePrefix("deamon ").trim()
-            when (command) {
-                "apri impostazioni", "mostra impostazioni", "impostazioni" -> { draftEndpoint = endpoint; showSettings = true; status = "APERTURA CONFIGURAZIONE CLOUD" }
-                "silenzio", "ferma voce", "stop voce" -> { onStopSpeech(); status = "SINTESI VOCALE INTERROTTA" }
-                "aiuto", "quali comandi vocali" -> {
-                    val help = "Puoi parlare normalmente con me. Puoi anche dire: apri impostazioni oppure silenzio."
+            when {
+                command.startsWith("chiama ") || command.startsWith("chiama il ") || command.startsWith("telefona a ") || command.startsWith("fai una chiamata a ") -> {
+                    val target = command.removePrefix("fai una chiamata a ").removePrefix("telefona a ").removePrefix("chiama il ").removePrefix("chiama ").trim()
+                    val number = findContactNumber(context, target) ?: target.filter { it.isDigit() || it == '+' }
+                    if (number.count { it.isDigit() } >= 5) {
+                        val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(number)))
+                        runCatching { context.startActivity(dialIntent); status = "APRO IL TELEFONO PER CHIAMARE $target" }
+                            .onFailure { status = "NON RIESCO AD APRIRE IL TELEFONO"; onSpeak("Non riesco ad aprire il telefono.") }
+                    } else {
+                        val error = "Non trovo il numero di $target nei contatti. Prova a dire il numero completo."
+                        status = "CONTATTO NON TROVATO"; messages.add(ChatMessage("assistant", error)); onSpeak(error)
+                    }
+                }
+                command == "apri impostazioni" || command == "mostra impostazioni" || command == "impostazioni" -> { draftEndpoint = endpoint; showSettings = true; status = "APERTURA CONFIGURAZIONE CLOUD" }
+                command == "silenzio" || command == "ferma voce" || command == "stop voce" -> { onStopSpeech(); status = "SINTESI VOCALE INTERROTTA" }
+                command == "aiuto" || command == "quali comandi vocali" -> {
+                    val help = "Puoi parlare normalmente con me. Puoi dire: chiama seguito dal nome di un contatto o da un numero, apri impostazioni, oppure silenzio."
                     messages.add(ChatMessage("assistant", help)); onSpeak(help)
                 }
                 else -> {
@@ -275,6 +289,25 @@ private fun NeuralCore(busy: Boolean, onCoreClick: () -> Unit) {
         Text("POTENZA: ${if (busy) "IN ELABORAZIONE" else "STABILE"}", color = Color(0xFFFF858A), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         Text("NUCLEO: ${if (busy) "ATTIVO" else "IN ATTESA"}", color = Color(0xFFFF858A), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
     }
+}
+
+private fun findContactNumber(context: android.content.Context, target: String): String? {
+    if (target.isBlank()) return null
+    if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return null
+    val projection = arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER)
+    return runCatching {
+        context.contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI, projection, null, null,
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " COLLATE NOCASE ASC"
+        )?.use { cursor ->
+            val nameIndex = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+            val numberIndex = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER)
+            while (cursor.moveToNext()) {
+                if (cursor.getString(nameIndex).trim().equals(target.trim(), ignoreCase = true))
+                    return@runCatching cursor.getString(numberIndex)
+            }
+            null
+        }
+    }.getOrNull()
 }
 
 private fun callCloud(endpoint: String, history: JSONArray): Pair<String?, String?> {
