@@ -4,8 +4,6 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.speech.SpeechRecognizer
 import android.speech.RecognitionListener
 import android.speech.SpeechRecognizer.ERROR_AUDIO
@@ -171,23 +169,26 @@ private fun DeamonApp(onSpeak: (String) -> Unit, onStopSpeech: () -> Unit) {
         }
         onDispose { recognizer?.destroy() }
     }
-    val startListening = {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            if (speechRecognizer == null) status = "RICONOSCIMENTO VOCALE NON DISPONIBILE SU QUESTO DISPOSITIVO"
-            else {
-                val intent = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                    putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "it-IT")
-                    putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
-                }
-                status = "ATTIVAZIONE MICROFONO"
-                runCatching { speechRecognizer.startListening(intent) }
-                    .onFailure { status = "IMPOSSIBILE AVVIARE IL MICROFONO" }
-            }
-        } else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    fun beginListening() {
+        if (speechRecognizer == null) {
+            status = "RICONOSCIMENTO VOCALE NON DISPONIBILE SU QUESTO DISPOSITIVO"
+            return
+        }
+        val intent = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "it-IT")
+            putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+        }
+        status = "ATTIVAZIONE MICROFONO"
+        runCatching { speechRecognizer.startListening(intent) }
+            .onFailure { status = "IMPOSSIBILE AVVIARE IL MICROFONO" }
     }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startListening() else status = "PERMESSO MICROFONO NEGATO"
+        if (granted) beginListening() else status = "PERMESSO MICROFONO NEGATO"
+    }
+    val startListening = {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) beginListening()
+        else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
 
     MaterialTheme(colorScheme = darkColorScheme(primary = red, secondary = Color(0xFFFF7777), background = dark, surface = Color(0xFF101014))) {
