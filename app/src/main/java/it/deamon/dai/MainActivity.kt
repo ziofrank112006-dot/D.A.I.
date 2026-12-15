@@ -1,5 +1,4 @@
 package it.deamon.dai
-
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
@@ -11,16 +10,25 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import org.json.JSONArray
 import org.json.JSONObject
@@ -28,20 +36,34 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
 import java.util.concurrent.Executors
+import kotlin.math.cos
+import kotlin.math.sin
 
 private data class ChatMessage(val role: String, val text: String)
 private val network = Executors.newSingleThreadExecutor()
+private val red = Color(0xFFFF3038)
+private val dark = Color(0xFF07070A)
 
 class MainActivity : ComponentActivity() {
     private var tts: TextToSpeech? = null
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         tts = TextToSpeech(this) { result ->
-            if (result == TextToSpeech.SUCCESS) tts?.language = Locale.ITALIAN
+            if (result == TextToSpeech.SUCCESS) {
+                val engine = tts ?: return@TextToSpeech
+                engine.language = Locale.ITALIAN
+                val male = engine.voices?.firstOrNull { voice ->
+                    voice.locale.language == "it" &&
+                    listOf("male", "masculine", "maschio").any { voice.name.lowercase(Locale.ROOT).contains(it) }
+                }
+                if (male != null) engine.voice = male
+                engine.setPitch(0.78f)
+                engine.setSpeechRate(0.94f)
+            }
         }
         setContent {
             DeamonApp(
-                onSpeak = { text -> tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "deamon_reply") },
+                onSpeak = { tts?.speak(it, TextToSpeech.QUEUE_FLUSH, null, "deamon_reply") },
                 onStopSpeech = { tts?.stop() }
             )
         }
@@ -57,64 +79,42 @@ private fun DeamonApp(onSpeak: (String) -> Unit, onStopSpeech: () -> Unit) {
     var endpoint by remember { mutableStateOf(prefs.getString("endpoint", "") ?: "") }
     var draftEndpoint by remember { mutableStateOf(endpoint) }
     var showSettings by remember { mutableStateOf(false) }
+    var showChat by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("Premi il microfono e parla con DEAMON.") }
-    val messages = remember { mutableStateListOf(ChatMessage("assistant", "Ciao! Sono DEAMON. Puoi scrivermi oppure premere il microfono per parlare. I comandi vocali locali disponibili sono: «apri impostazioni», «cancella testo», «aiuto» e «silenzio».")) }
+    var status by remember { mutableStateOf("SISTEMA ATTIVO — IN ATTESA DI COMANDO") }
+    val messages = remember { mutableStateListOf(ChatMessage("assistant", "DEAMON online. Sono pronto: dimmi cosa devo fare.")) }
 
     val submitMessage: (String) -> Unit = { raw ->
         val question = raw.trim()
         if (question.isNotEmpty()) {
-            val command = question.lowercase(Locale.ITALIAN)
-                .replace("’", "'")
-                .removePrefix("deamon ").trim()
+            val command = question.lowercase(Locale.ITALIAN).replace("’", "'").removePrefix("deamon ").trim()
             when (command) {
-                "apri impostazioni", "mostra impostazioni", "impostazioni" -> {
-                    draftEndpoint = endpoint
-                    showSettings = true
-                    status = "Apro le impostazioni."
-                }
-                "cancella testo", "cancella" -> {
-                    input = ""
-                    status = "Testo cancellato."
-                }
-                "silenzio", "ferma voce", "stop voce" -> {
-                    onStopSpeech()
-                    status = "Voce fermata."
-                }
+                "apri impostazioni", "mostra impostazioni", "impostazioni" -> { draftEndpoint = endpoint; showSettings = true; status = "APERTURA CONFIGURAZIONE CLOUD" }
+                "silenzio", "ferma voce", "stop voce" -> { onStopSpeech(); status = "SINTESI VOCALE INTERROTTA" }
                 "aiuto", "quali comandi vocali" -> {
-                    val help = "Puoi dire: apri impostazioni, cancella testo, silenzio. Per fare una domanda, parla normalmente e inviala a DEAMON."
-                    messages.add(ChatMessage("assistant", help))
-                    onSpeak(help)
-                    status = "Comandi vocali disponibili."
+                    val help = "Puoi parlare normalmente con me. Puoi anche dire: apri impostazioni oppure silenzio."
+                    messages.add(ChatMessage("assistant", help)); onSpeak(help); showChat = true
                 }
                 else -> {
-                    input = ""
-                    messages.add(ChatMessage("user", question))
+                    messages.add(ChatMessage("user", question)); showChat = true
                     if (endpoint.isBlank()) {
-                        status = "Server cloud non configurato. Apri le impostazioni e inserisci l'indirizzo del server."
-                        messages.add(ChatMessage("assistant", "Non sono ancora collegato al cervello cloud. Configura prima il server nelle impostazioni ⚙."))
+                        val warning = "Il cervello cloud non è ancora configurato. Apri le impostazioni e inserisci l'indirizzo del server."
+                        status = "CERVELLO CLOUD NON CONFIGURATO"; messages.add(ChatMessage("assistant", warning)); onSpeak(warning)
                     } else {
-                        busy = true
-                        status = "DEAMON sta ascoltando il cervello cloud…"
+                        busy = true; status = "ELABORAZIONE AI IN CORSO"
                         val history = JSONArray()
-                        messages.takeLast(20).forEach { m ->
-                            history.put(JSONObject().put("role", m.role).put("content", m.text))
-                        }
+                        messages.takeLast(20).forEach { m -> history.put(JSONObject().put("role", m.role).put("content", m.text)) }
                         network.execute {
                             val result = callCloud(endpoint, history)
                             (context as? Activity)?.runOnUiThread {
                                 busy = false
                                 if (result.first != null) {
                                     val answer = result.first!!
-                                    messages.add(ChatMessage("assistant", answer))
-                                    status = "DEAMON online · " + (result.second ?: "AI cloud")
-                                    onSpeak(answer)
+                                    messages.add(ChatMessage("assistant", answer)); status = "ONLINE · MOTORE " + (result.second ?: "CLOUD"); onSpeak(answer)
                                 } else {
                                     val error = result.second ?: "Errore di collegamento."
-                                    messages.add(ChatMessage("assistant", error))
-                                    status = "Connessione non riuscita"
-                                    onSpeak(error)
+                                    messages.add(ChatMessage("assistant", error)); status = "CONNESSIONE NON DISPONIBILE"; onSpeak(error)
                                 }
                             }
                         }
@@ -127,67 +127,112 @@ private fun DeamonApp(onSpeak: (String) -> Unit, onStopSpeech: () -> Unit) {
     val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-            if (!spoken.isNullOrBlank()) submitMessage(spoken)
-            else status = "Non ho riconosciuto la voce. Riprova."
-        } else status = "Ascolto terminato."
+            if (!spoken.isNullOrBlank()) submitMessage(spoken) else status = "VOCE NON RICONOSCIUTA — RIPROVA"
+        } else status = "ASCOLTO TERMINATO"
     }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) launchSpeech(speechLauncher) else status = "Permesso microfono negato."
+        if (granted) launchSpeech(speechLauncher) else status = "PERMESSO MICROFONO NEGATO"
+    }
+    val startListening = {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) launchSpeech(speechLauncher)
+        else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
 
-    MaterialTheme(colorScheme = darkColorScheme()) {
-        Scaffold(topBar = {
-            TopAppBar(
-                title = { Column { Text("D.A.I. – DEAMON"); Text("Comandi vocali · Cervello cloud", style = MaterialTheme.typography.labelSmall) } },
-                actions = { TextButton(onClick = { draftEndpoint = endpoint; showSettings = true }) { Text("⚙") } }
-            )
-        }) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(12.dp)) {
-                    Text(status, Modifier.fillMaxWidth().padding(10.dp), style = MaterialTheme.typography.bodySmall)
+    MaterialTheme(colorScheme = darkColorScheme(primary = red, secondary = Color(0xFFFF7777), background = dark, surface = Color(0xFF101014))) {
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF09090D), dark, Color(0xFF160609))))) {
+            Column(Modifier.fillMaxSize().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xCC111116)).padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column {
+                        Text("D.A.I. / DEAMON", color = Color.White, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                        Text("NEURAL INTERFACE", color = Color(0xFF92929B), fontSize = 10.sp, letterSpacing = 2.sp)
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text("● STATUS: ONLINE", color = Color(0xFF8DFF9A), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("SECURE LINK · CLOUD AI", color = Color(0xFF72C8C8), fontSize = 9.sp)
+                        Text("CORE v1.1 · ANDROID", color = Color.LightGray, fontSize = 9.sp)
+                    }
                 }
-                LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(messages) { message ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.role == "user") Arrangement.End else Arrangement.Start) {
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = if (message.role == "user") MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                                modifier = Modifier.widthIn(max = 320.dp)
-                            ) { Text(message.text, Modifier.padding(12.dp)) }
+                Spacer(Modifier.height(10.dp))
+                Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0x66050004)), contentAlignment = Alignment.Center) {
+                    NeuralCore(busy)
+                    Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(status, color = Color(0xFFFF737B), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Button(onClick = startListening, enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF9D151F))) { Text("🎙 PARLA") }
+                            OutlinedButton(onClick = { showChat = !showChat }) { Text(if (showChat) "CHIUDI CHAT" else "CHAT AI") }
+                            OutlinedButton(onClick = { draftEndpoint = endpoint; showSettings = true }) { Text("⚙") }
                         }
                     }
-                    if (busy) item { Text("DEAMON sta pensando…", style = MaterialTheme.typography.labelMedium) }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilledTonalButton(onClick = {
-                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) launchSpeech(speechLauncher)
-                        else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                    }, enabled = !busy) { Text("🎙 Parla") }
-                    OutlinedTextField(value = input, onValueChange = { input = it }, modifier = Modifier.weight(1f), placeholder = { Text("Scrivi a DEAMON…") }, singleLine = true)
-                    Button(enabled = !busy && input.isNotBlank(), onClick = { submitMessage(input) }) { Text("Invia") }
+                if (showChat) {
+                    Spacer(Modifier.height(8.dp))
+                    Surface(Modifier.fillMaxWidth().heightIn(max = 230.dp), color = Color(0xF014141A), shape = RoundedCornerShape(14.dp)) {
+                        Column(Modifier.padding(10.dp)) {
+                            LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(messages) { m ->
+                                    Text((if (m.role == "user") "TU › " else "DEAMON › ") + m.text, color = if (m.role == "user") Color(0xFFFFA0A5) else Color.White, fontSize = 12.sp)
+                                }
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedTextField(value = input, onValueChange = { input = it }, modifier = Modifier.weight(1f), singleLine = true, placeholder = { Text("Scrivi un comando…") })
+                                TextButton(onClick = { val q = input; input = ""; submitMessage(q) }, enabled = input.isNotBlank() && !busy) { Text("INVIA") }
+                            }
+                        }
+                    }
                 }
             }
         }
         if (showSettings) {
-            AlertDialog(
-                onDismissRequest = { showSettings = false },
-                title = { Text("Cervello cloud") },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Inserisci l'indirizzo HTTPS del server DEAMON. Le chiavi dei servizi AI restano sul cloud, mai nell'app.")
-                        OutlinedTextField(value = draftEndpoint, onValueChange = { draftEndpoint = it }, label = { Text("URL server HTTPS") }, singleLine = true)
-                        Text("Il server deve essere pubblicato e configurato prima che la chat AI funzioni.", style = MaterialTheme.typography.bodySmall)
-                    }
-                },
+            AlertDialog(onDismissRequest = { showSettings = false }, title = { Text("CERVELLO CLOUD") },
+                text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Inserisci l'indirizzo HTTPS del server DEAMON. Le chiavi AI restano sul cloud.")
+                    OutlinedTextField(value = draftEndpoint, onValueChange = { draftEndpoint = it }, label = { Text("URL server HTTPS") }, singleLine = true)
+                } },
                 confirmButton = { TextButton(onClick = {
                     endpoint = draftEndpoint.trim().removeSuffix("/")
                     prefs.edit().putString("endpoint", endpoint).apply()
-                    status = if (endpoint.isBlank()) "Server cloud non configurato." else "Indirizzo server salvato."
+                    status = if (endpoint.isBlank()) "CERVELLO CLOUD NON CONFIGURATO" else "INDIRIZZO CLOUD SALVATO"
                     showSettings = false
-                }) { Text("Salva") } },
-                dismissButton = { TextButton(onClick = { showSettings = false }) { Text("Annulla") } }
+                }) { Text("SALVA") } },
+                dismissButton = { TextButton(onClick = { showSettings = false }) { Text("ANNULLA") } }
             )
         }
+    }
+}
+
+@Composable
+private fun NeuralCore(busy: Boolean) {
+    val transition = rememberInfiniteTransition(label = "core")
+    val rotation by transition.animateFloat(0f, 360f, infiniteRepeatable(tween(18000, easing = LinearEasing)), label = "rotation")
+    val pulse by transition.animateFloat(0.82f, 1.08f, infiniteRepeatable(tween(1600), RepeatMode.Reverse), label = "pulse")
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("DEAMON", color = Color(0xFFFF555D), fontSize = 30.sp, fontWeight = FontWeight.Black, letterSpacing = 8.sp)
+        Text(if (busy) "NEURAL PROCESSING" else "ENERGIA", color = Color(0xFFFF6B70), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 4.sp)
+        Spacer(Modifier.height(8.dp))
+        Canvas(Modifier.fillMaxWidth().height(310.dp)) {
+            val c = Offset(size.width / 2f, size.height / 2f)
+            val radius = size.minDimension * 0.43f
+            drawCircle(Brush.radialGradient(listOf(Color(0x66FF252D), Color(0x22A00012), Color.Transparent), c, radius * 1.25f), radius * 1.25f, c)
+            for (i in 0..5) {
+                val r = radius * (0.36f + i * 0.105f) * pulse
+                drawCircle(Color(0x66FF414A), r, c, style = Stroke(width = if (i == 5) 3.dp.toPx() else 1.dp.toPx()))
+            }
+            drawCircle(Color(0xFFFF565D), radius * 0.24f * pulse, c, style = Stroke(width = 3.dp.toPx()))
+            drawCircle(Brush.radialGradient(listOf(Color(0xFFFFB0B0), Color(0xFFEC1B29), Color(0xFF370006)), c, radius * 0.22f), radius * 0.19f * pulse, c)
+            for (i in 0 until 48) {
+                val a = Math.toRadians((i * 7.5 + rotation).toDouble())
+                val inner = radius * if (i % 4 == 0) 0.72f else 0.82f
+                val outer = radius * if (i % 4 == 0) 0.94f else 0.88f
+                val p1 = Offset(c.x + cos(a).toFloat() * inner, c.y + sin(a).toFloat() * inner)
+                val p2 = Offset(c.x + cos(a).toFloat() * outer, c.y + sin(a).toFloat() * outer)
+                drawLine(if (i % 4 == 0) red else Color(0xFF8C151D), p1, p2, strokeWidth = if (i % 4 == 0) 3.dp.toPx() else 1.dp.toPx())
+            }
+            drawArc(Color(0xFFFF3B45), rotation, 105f, false, Offset(c.x - radius, c.y - radius), androidx.compose.ui.geometry.Size(radius * 2, radius * 2), style = Stroke(width = 5.dp.toPx()))
+            drawArc(Color(0x99FF9A9E), -rotation * 1.4f, 65f, false, Offset(c.x - radius * 0.78f, c.y - radius * 0.78f), androidx.compose.ui.geometry.Size(radius * 1.56f, radius * 1.56f), style = Stroke(width = 2.dp.toPx()))
+        }
+        Text("POTENZA: ${if (busy) "IN ELABORAZIONE" else "STABILE"}", color = Color(0xFFFF858A), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Text("NUCLEO: ${if (busy) "ATTIVO" else "IN ATTESA"}", color = Color(0xFFFF858A), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -199,16 +244,12 @@ private fun launchSpeech(launcher: androidx.activity.result.ActivityResultLaunch
     }
     runCatching { launcher.launch(intent) }
 }
-
 private fun callCloud(endpoint: String, history: JSONArray): Pair<String?, String?> {
     var connection: HttpURLConnection? = null
     return try {
         val url = if (endpoint.endsWith("/chat")) endpoint else "$endpoint/chat"
         connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            connectTimeout = 20000
-            readTimeout = 60000
-            doOutput = true
+            requestMethod = "POST"; connectTimeout = 20000; readTimeout = 60000; doOutput = true
             setRequestProperty("Content-Type", "application/json")
         }
         connection.outputStream.use { it.write(JSONObject().put("messages", history).toString().toByteArray(Charsets.UTF_8)) }
