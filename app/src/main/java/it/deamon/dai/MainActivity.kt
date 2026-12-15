@@ -4,7 +4,18 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
-import android.speech.RecognizerIntent
+import android.os.Handler
+import android.os.Looper
+import android.speech.SpeechRecognizer
+import android.speech.RecognitionListener
+import android.speech.SpeechRecognizer.ERROR_AUDIO
+import android.speech.SpeechRecognizer.ERROR_CLIENT
+import android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS
+import android.speech.SpeechRecognizer.ERROR_NETWORK
+import android.speech.SpeechRecognizer.ERROR_NETWORK_TIMEOUT
+import android.speech.SpeechRecognizer.ERROR_NO_MATCH
+import android.speech.SpeechRecognizer.ERROR_RECOGNIZER_BUSY
+import android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT
 import android.speech.tts.TextToSpeech
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -123,18 +134,60 @@ private fun DeamonApp(onSpeak: (String) -> Unit, onStopSpeech: () -> Unit) {
         }
     }
 
-    val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-            if (!spoken.isNullOrBlank()) submitMessage(spoken) else status = "VOCE NON RICONOSCIUTA — RIPROVA"
-        } else status = "ASCOLTO TERMINATO"
+    val speechRecognizer = remember(context) {
+        if (SpeechRecognizer.isRecognitionAvailable(context)) SpeechRecognizer.createSpeechRecognizer(context) else null
     }
-    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) launchSpeech(speechLauncher) else status = "PERMESSO MICROFONO NEGATO"
+    val latestSubmit by rememberUpdatedState(submitMessage)
+    val latestStatus by rememberUpdatedState<(String) -> Unit>({ status = it })
+    DisposableEffect(speechRecognizer) {
+        val recognizer = speechRecognizer
+        if (recognizer != null) {
+            recognizer.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) { latestStatus("ASCOLTO ATTIVO · PARLA CON DEAMON") }
+                override fun onBeginningOfSpeech() { latestStatus("VOCE RILEVATA") }
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() { latestStatus("ELABORAZIONE VOCALE") }
+                override fun onError(error: Int) {
+                    val message = when (error) {
+                        ERROR_NO_MATCH, ERROR_SPEECH_TIMEOUT -> "NON HO CAPITO · TOCCA IL NUCLEO PER RIPROVARE"
+                        ERROR_INSUFFICIENT_PERMISSIONS -> "PERMESSO MICROFONO NEGATO"
+                        ERROR_NETWORK, ERROR_NETWORK_TIMEOUT -> "RETE NON DISPONIBILE PER IL RICONOSCIMENTO VOCALE"
+                        ERROR_RECOGNIZER_BUSY -> "RICONOSCIMENTO OCCUPATO · RIPROVA TRA POCO"
+                        ERROR_AUDIO -> "ERRORE MICROFONO"
+                        ERROR_CLIENT -> "ASCOLTO INTERROTTO"
+                        else -> "ERRORE RICONOSCIMENTO VOCALE ($error)"
+                    }
+                    latestStatus(message)
+                }
+                override fun onResults(results: Bundle?) {
+                    val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                    if (!spoken.isNullOrBlank()) latestSubmit(spoken)
+                    else latestStatus("VOCE NON RICONOSCIUTA · RIPROVA")
+                }
+                override fun onPartialResults(partialResults: Bundle?) {}
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
+        }
+        onDispose { recognizer?.destroy() }
     }
     val startListening = {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) launchSpeech(speechLauncher)
-        else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            if (speechRecognizer == null) status = "RICONOSCIMENTO VOCALE NON DISPONIBILE SU QUESTO DISPOSITIVO"
+            else {
+                val intent = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "it-IT")
+                    putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+                }
+                status = "ATTIVAZIONE MICROFONO"
+                runCatching { speechRecognizer.startListening(intent) }
+                    .onFailure { status = "IMPOSSIBILE AVVIARE IL MICROFONO" }
+            }
+        } else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startListening() else status = "PERMESSO MICROFONO NEGATO"
     }
 
     MaterialTheme(colorScheme = darkColorScheme(primary = red, secondary = Color(0xFFFF7777), background = dark, surface = Color(0xFF101014))) {
@@ -218,14 +271,6 @@ private fun NeuralCore(busy: Boolean, onCoreClick: () -> Unit) {
     }
 }
 
-private fun launchSpeech(launcher: androidx.activity.result.ActivityResultLauncher<Intent>) {
-    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-        putExtra(RecognizerIntent.EXTRA_LANGUAGE, "it-IT")
-        putExtra(RecognizerIntent.EXTRA_PROMPT, "Parla con DEAMON")
-    }
-    runCatching { launcher.launch(intent) }
-}
 private fun callCloud(endpoint: String, history: JSONArray): Pair<String?, String?> {
     var connection: HttpURLConnection? = null
     return try {
