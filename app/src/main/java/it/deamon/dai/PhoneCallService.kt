@@ -19,6 +19,7 @@ import android.widget.TextView
 import android.widget.EditText
 import android.text.InputType
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import java.util.Locale
 
 object DeamonCallState {
@@ -32,7 +33,7 @@ class DeamonInCallService : InCallService() {
   DeamonCallState.caller = resolveCaller(this, call.details.handle?.schemeSpecificPart.orEmpty())
   call.registerCallback(object : Call.Callback() {
    override fun onStateChanged(call: Call, state: Int) {
-    if (state == Call.STATE_DISCONNECTED) { DeamonCallState.call = null; CallScreenActivity.closeScreen() }
+    if (state == Call.STATE_DISCONNECTED) { DeamonCallState.call = null; CallScreenActivity.closeScreen() } else { CallScreenActivity.updateCallState(state) }
    }
   })
   if (call.state == Call.STATE_RINGING) startActivity(Intent(this, CallScreenActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
@@ -69,6 +70,7 @@ class CallScreenActivity : Activity(), TextToSpeech.OnInitListener {
   root.addView(button("ACCETTA") { answer() })
   root.addView(button("RIFIUTA") { reject() })
   root.addView(button("ASCOLTA COMANDO VOCALE") { listen() })
+  root.addView(button("TERMINA CHIAMATA") { endCall() })
   setContentView(root)
   tts=TextToSpeech(this,this)
  }
@@ -76,7 +78,7 @@ class CallScreenActivity : Activity(), TextToSpeech.OnInitListener {
  override fun onInit(result:Int) {
   if(result==TextToSpeech.SUCCESS) {
    tts?.language=Locale.ITALIAN; tts?.setPitch(0.82f); tts?.setSpeechRate(0.95f)
-   if(!promptDone) { promptDone=true; tts?.speak("Ti sta chiamando "+DeamonCallState.caller+". Vuoi accettare o rifiutare?",TextToSpeech.QUEUE_FLUSH,null,"incoming_call") }
+   if(!promptDone) { promptDone=true; tts?.setOnUtteranceProgressListener(object:UtteranceProgressListener() { override fun onStart(id:String?) {} override fun onDone(id:String?) { if(id=="incoming_call") runOnUiThread { listen() } } override fun onError(id:String?) { } }); tts?.speak("Ti sta chiamando "+DeamonCallState.caller+". Vuoi accettare o rifiutare?",TextToSpeech.QUEUE_FLUSH,null,"incoming_call") }
   }
  }
  private fun listen() {
@@ -100,12 +102,14 @@ class CallScreenActivity : Activity(), TextToSpeech.OnInitListener {
    sr.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply { putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM); putExtra(RecognizerIntent.EXTRA_LANGUAGE,"it-IT") })
   }
  }
- private fun answer() { DeamonCallState.call?.answer(android.telecom.VideoProfile.STATE_AUDIO_ONLY); finish() }
+ private fun answer() { DeamonCallState.call?.answer(android.telecom.VideoProfile.STATE_AUDIO_ONLY); status.text="CHIAMATA IN CORSO" }
  private fun reject() { DeamonCallState.call?.reject(false,null); finish() }
+ private fun endCall() { DeamonCallState.call?.disconnect(); finish() }
  override fun onDestroy() { recognizer?.destroy(); tts?.stop(); tts?.shutdown(); current=null; super.onDestroy() }
  companion object {
   @Volatile private var current:CallScreenActivity?=null
   fun closeScreen() { current?.runOnUiThread { current?.finish() } }
+  fun updateCallState(state:Int) { current?.runOnUiThread { if(state==Call.STATE_ACTIVE) current?.status?.text="CHIAMATA IN CORSO"; if(state==Call.STATE_RINGING) current?.status?.text="CHIAMATA IN ARRIVO" } }
  }
  override fun onStart() { super.onStart(); current=this }
 }
