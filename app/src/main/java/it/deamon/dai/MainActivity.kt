@@ -79,8 +79,6 @@ private fun DeamonApp(onSpeak: (String) -> Unit, onStopSpeech: () -> Unit) {
     var endpoint by remember { mutableStateOf(prefs.getString("endpoint", "") ?: "") }
     var draftEndpoint by remember { mutableStateOf(endpoint) }
     var showSettings by remember { mutableStateOf(false) }
-    var showChat by remember { mutableStateOf(false) }
-    var input by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("SISTEMA ATTIVO — IN ATTESA DI COMANDO") }
     val messages = remember { mutableStateListOf(ChatMessage("assistant", "DEAMON online. Sono pronto: dimmi cosa devo fare.")) }
@@ -94,10 +92,10 @@ private fun DeamonApp(onSpeak: (String) -> Unit, onStopSpeech: () -> Unit) {
                 "silenzio", "ferma voce", "stop voce" -> { onStopSpeech(); status = "SINTESI VOCALE INTERROTTA" }
                 "aiuto", "quali comandi vocali" -> {
                     val help = "Puoi parlare normalmente con me. Puoi anche dire: apri impostazioni oppure silenzio."
-                    messages.add(ChatMessage("assistant", help)); onSpeak(help); showChat = true
+                    messages.add(ChatMessage("assistant", help)); onSpeak(help)
                 }
                 else -> {
-                    messages.add(ChatMessage("user", question)); showChat = true
+                    messages.add(ChatMessage("user", question))
                     if (endpoint.isBlank()) {
                         val warning = "Il cervello cloud non è ancora configurato. Apri le impostazioni e inserisci l'indirizzo del server."
                         status = "CERVELLO CLOUD NON CONFIGURATO"; messages.add(ChatMessage("assistant", warning)); onSpeak(warning)
@@ -146,44 +144,31 @@ private fun DeamonApp(onSpeak: (String) -> Unit, onStopSpeech: () -> Unit) {
                         Text("D.A.I. / DEAMON", color = Color.White, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
                         Text("NEURAL INTERFACE", color = Color(0xFF92929B), fontSize = 10.sp, letterSpacing = 2.sp)
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Column(horizontalAlignment = Alignment.End) {
                             Text("● STATUS: ONLINE", color = Color(0xFF8DFF9A), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             Text("SECURE LINK · CLOUD AI", color = Color(0xFF72C8C8), fontSize = 9.sp)
-                            Text("CORE v1.2 · ANDROID", color = Color.LightGray, fontSize = 9.sp)
+                            Text("CORE v1.3 · ANDROID", color = Color.LightGray, fontSize = 9.sp)
                         }
-                        TextButton(onClick = { showChat = !showChat }) { Text("CHAT", color = Color(0xFFFF858A), fontSize = 11.sp) }
-                        TextButton(onClick = { draftEndpoint = endpoint; showSettings = true }) { Text("⚙", color = Color.White, fontSize = 18.sp) }
+                        IconButton(onClick = { draftEndpoint = endpoint; showSettings = true }) {
+                            Text("⚙", color = Color.White, fontSize = 23.sp)
+                        }
                     }
                 }
                 Spacer(Modifier.height(10.dp))
                 Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0x66050004)), contentAlignment = Alignment.Center) {
-                    Row(Modifier.fillMaxWidth().align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.width(76.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            FilledTonalButton(onClick = startListening, enabled = !busy, modifier = Modifier.size(64.dp), shape = RoundedCornerShape(22.dp), contentPadding = PaddingValues(4.dp), colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFF9D151F))) {
-                                Text("🎙", fontSize = 25.sp)
-                            }
-                            Text("PARLA", color = Color(0xFFFF858A), fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        }
-                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { NeuralCore(busy) }
+                    Box(Modifier.fillMaxWidth().align(Alignment.Center), contentAlignment = Alignment.Center) {
+                        NeuralCore(busy)
+                        FilledTonalButton(
+                            onClick = startListening,
+                            enabled = !busy,
+                            modifier = Modifier.size(58.dp),
+                            shape = RoundedCornerShape(50),
+                            contentPadding = PaddingValues(4.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFF9D151F), contentColor = Color.White)
+                        ) { Text("🎙", fontSize = 25.sp) }
                     }
                     Text(status, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp), color = Color(0xFFFF737B), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                }
-                if (showChat) {
-                    Spacer(Modifier.height(8.dp))
-                    Surface(Modifier.fillMaxWidth().heightIn(max = 230.dp), color = Color(0xF014141A), shape = RoundedCornerShape(14.dp)) {
-                        Column(Modifier.padding(10.dp)) {
-                            LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                items(messages) { m ->
-                                    Text((if (m.role == "user") "TU › " else "DEAMON › ") + m.text, color = if (m.role == "user") Color(0xFFFFA0A5) else Color.White, fontSize = 12.sp)
-                                }
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                OutlinedTextField(value = input, onValueChange = { input = it }, modifier = Modifier.weight(1f), singleLine = true, placeholder = { Text("Scrivi un comando…") })
-                                TextButton(onClick = { val q = input; input = ""; submitMessage(q) }, enabled = input.isNotBlank() && !busy) { Text("INVIA") }
-                            }
-                        }
-                    }
                 }
             }
         }
