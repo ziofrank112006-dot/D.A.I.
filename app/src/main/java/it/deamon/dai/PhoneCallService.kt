@@ -122,9 +122,12 @@ class CallScreenActivity : Activity(), TextToSpeech.OnInitListener {
    requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 4108)
    return
   }
-  if(!SpeechRecognizer.isRecognitionAvailable(this)) { status.text="Riconoscimento vocale non disponibile"; return }
+  if (Build.VERSION.SDK_INT < 31 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
+   status.text="Riconoscimento vocale offline non disponibile"
+   return
+  }
   recognizer?.destroy()
-  recognizer=SpeechRecognizer.createSpeechRecognizer(this).also { sr ->
+  recognizer=SpeechRecognizer.createOnDeviceSpeechRecognizer(this).also { sr ->
    sr.setRecognitionListener(object:RecognitionListener {
     override fun onReadyForSpeech(params:Bundle?) { status.text="Ti ascolto: accetta o rifiuta" }
     override fun onBeginningOfSpeech() {}
@@ -139,7 +142,7 @@ class CallScreenActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onPartialResults(partialResults:Bundle?) {}
     override fun onEvent(eventType:Int,params:Bundle?) {}
    })
-   sr.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply { putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM); putExtra(RecognizerIntent.EXTRA_LANGUAGE,"it-IT") })
+   sr.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply { putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM); putExtra(RecognizerIntent.EXTRA_LANGUAGE,"it-IT"); putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true) })
   }
  }
  private fun answer() { DeamonCallState.call?.answer(android.telecom.VideoProfile.STATE_AUDIO_ONLY); status.text="CHIAMATA IN CORSO" }
