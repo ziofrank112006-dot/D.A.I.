@@ -144,9 +144,19 @@ private fun DeamonApp(quickLaunch: Boolean, onExitQuick: () -> Unit, onSpeak: (S
     val submitMessage: (String) -> Unit = { raw ->
         val question = raw.trim()
         if (question.isNotEmpty()) {
-            val command = question.lowercase(Locale.ITALIAN).replace("’", "'").removePrefix("deamon ").trim()
+            val command = question.lowercase(Locale.ITALIAN)
+                .replace("’", "'")
+                .replace(Regex("[^\\p{L}\\p{N}+ ]"), " ")
+                .replace(Regex("\\s+"), " ")
+                .removePrefix("deamon ")
+                .trim()
             when {
-                pendingCallNumber != null && (command == "avvia la chiamata" || command.startsWith("avvia la chiamata ")) -> {
+                pendingCallNumber != null && (
+                    command == "avvia la chiamata" ||
+                    command.startsWith("avvia la chiamata ") ||
+                    command == "si chiama" || command == "sì chiama" ||
+                    command == "confermo" || command == "procedi" || command == "vai"
+                ) -> {
                     val number = pendingCallNumber
                     if (!number.isNullOrBlank()) {
                         if (ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) {
@@ -159,7 +169,12 @@ private fun DeamonApp(quickLaunch: Boolean, onExitQuick: () -> Unit, onSpeak: (S
                         }
                     }
                 }
-                pendingCallNumber != null && (command == "annulla la chiamata" || command.startsWith("annulla la chiamata ")) -> {
+                pendingCallNumber != null && (
+                    command == "annulla la chiamata" ||
+                    command.startsWith("annulla la chiamata ") ||
+                    command == "non chiamare" || command == "annulla" ||
+                    command == "lascia perdere"
+                ) -> {
                     pendingCallNumber = null; pendingCallName = null
                     status = "CHIAMATA ANNULLATA"; onSpeak("Va bene, non chiamo.")
                 }
