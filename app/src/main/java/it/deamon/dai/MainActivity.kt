@@ -173,7 +173,7 @@ private fun DeamonApp(quickLaunch: Boolean, onExitQuick: () -> Unit, onSpeak: (S
                         pendingCallNumber = number
                         pendingCallName = target
                         status = "IN ATTESA DI CONFERMA VOCALE"
-                        onSpeakAndThen("Sono DEMON. Vuoi che chiami $target? Di' sì, chiama per confermare oppure non chiamare per annullare.") { startListeningAction?.invoke() }
+                        onSpeakAndThen("Confermi la chiamata?") { startListeningAction?.invoke() }
                     } else {
                         val error = "Non trovo il numero di $target nei contatti. Prova a dire il numero completo."
                         status = "CONTATTO NON TROVATO"; messages.add(ChatMessage("assistant", error)); onSpeak(error)
