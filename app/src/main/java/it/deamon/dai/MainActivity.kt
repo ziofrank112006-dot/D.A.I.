@@ -145,7 +145,7 @@ private fun DeamonApp(quickLaunch: Boolean, onExitQuick: () -> Unit, onSpeak: (S
         if (question.isNotEmpty()) {
             val command = question.lowercase(Locale.ITALIAN).replace("’", "'").removePrefix("deamon ").trim()
             when {
-                pendingCallNumber != null && (listOf("si", "sì", "confermo", "vai", "procedi", "si chiama", "sì chiama").contains(command) || command.startsWith("si chiama ") || command.startsWith("sì chiama ")) -> {
+                pendingCallNumber != null && (command == "avvia la chiamata" || command.startsWith("avvia la chiamata ")) -> {
                     val number = pendingCallNumber
                     if (!number.isNullOrBlank()) {
                         if (ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) {
@@ -158,12 +158,12 @@ private fun DeamonApp(quickLaunch: Boolean, onExitQuick: () -> Unit, onSpeak: (S
                         }
                     }
                 }
-                pendingCallNumber != null && listOf("no", "annulla", "annullare", "non chiamare", "lascia perdere").contains(command) -> {
+                pendingCallNumber != null && (command == "annulla la chiamata" || command.startsWith("annulla la chiamata ")) -> {
                     pendingCallNumber = null; pendingCallName = null
                     status = "CHIAMATA ANNULLATA"; onSpeak("Va bene, non chiamo.")
                 }
                 pendingCallNumber != null -> {
-                    onSpeakAndThen("Non ho capito. Di' sì, chiama per confermare oppure non chiamare per annullare.") { startListeningAction?.invoke() }
+                    onSpeakAndThen("Di' avvia la chiamata per confermare oppure annulla la chiamata per annullare.") { startListeningAction?.invoke() }
                     status = "IN ATTESA DI CONFERMA VOCALE · MICROFONO ATTIVO"
                 }
                 command.startsWith("chiama ") || command.startsWith("chiama il ") || command.startsWith("telefona a ") || command.startsWith("fai una chiamata a ") -> {
@@ -229,7 +229,7 @@ private fun DeamonApp(quickLaunch: Boolean, onExitQuick: () -> Unit, onSpeak: (S
                 override fun onEndOfSpeech() { latestStatus("ELABORAZIONE VOCALE") }
                 override fun onError(error: Int) {
                     if (pendingCallNumber != null && (error == ERROR_NO_MATCH || error == ERROR_SPEECH_TIMEOUT)) {
-                        latestStatus("IN ATTESA DI CONFERMA · RIPROVA A DIRE SÌ, CHIAMA O NON CHIAMARE")
+                        latestStatus("IN ATTESA DI CONFERMA · DI' AVVIA LA CHIAMATA O ANNULLA LA CHIAMATA")
                         startListeningAction?.invoke()
                         return
                     }
