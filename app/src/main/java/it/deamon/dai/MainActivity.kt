@@ -52,6 +52,7 @@ import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlinx.coroutines.delay
 
 private data class ChatMessage(val role: String, val text: String)
 private val network = Executors.newSingleThreadExecutor()
