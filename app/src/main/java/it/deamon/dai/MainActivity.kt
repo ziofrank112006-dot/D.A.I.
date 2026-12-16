@@ -64,6 +64,10 @@ class MainActivity : ComponentActivity() {
     private var speechFinished: (() -> Unit)? = null
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent?.action == Intent.ACTION_ASSIST || intent?.action == "android.intent.action.VOICE_COMMAND") {
+            window.setBackgroundDrawableResource(android.R.color.transparent)
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        }
         tts = TextToSpeech(this) { result ->
             if (result == TextToSpeech.SUCCESS) {
                 val engine = tts ?: return@TextToSpeech
@@ -86,7 +90,7 @@ class MainActivity : ComponentActivity() {
                     }
                     @Deprecated("Deprecated in Java")
                     override fun onError(utteranceId: String?) {
-                        if (utteranceId == "deamon_confirm") runOnUiThread {
+                        if (utteranceId == "deamon_confirm" || utteranceId == "deamon_finish") runOnUiThread {
                             val callback = speechFinished
                             speechFinished = null
                             callback?.invoke()
@@ -158,14 +162,14 @@ private fun DeamonApp(quickLaunch: Boolean, onExitQuick: () -> Unit, onSpeak: (S
                 pendingCallNumber != null && (
                     command == "avvia la chiamata" ||
                     command.startsWith("avvia la chiamata ") ||
-                    command == "si chiama" || command == "sì chiama" ||
+                    command == "si" || command == "sì" || command == "si chiama" || command == "sì chiama" ||
                     command == "confermo" || command == "procedi" || command == "vai"
                 ) -> {
                     val number = pendingCallNumber
                     if (!number.isNullOrBlank()) {
                         if (ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) {
                             runCatching { context.startActivity(Intent(Intent.ACTION_CALL, Uri.parse("tel:" + Uri.encode(number)))) }
-                                .onSuccess { status = "CHIAMATA AVVIATA"; pendingCallNumber = null; pendingCallName = null }
+                                .onSuccess { status = "CHIAMATA AVVIATA"; pendingCallNumber = null; pendingCallName = null; if (quickLaunch) onExitQuick() }
                                 .onFailure { status = "IMPOSSIBILE AVVIARE LA CHIAMATA"; onSpeak("Non riesco ad avviare la chiamata.") }
                         } else {
                             onSpeak("Per effettuare la chiamata, autorizza D.A.I. a usare il telefono.")
