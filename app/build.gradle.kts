@@ -3,16 +3,39 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
 android {
     namespace = "it.deamon.dai"
     compileSdk = 35
+
     defaultConfig {
         applicationId = "it.deamon.dai"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
+
+    signingConfigs {
+        create("release") {
+            val signingPath = System.getenv("DAI_KEYSTORE_PATH")
+                ?: throw GradleException("DAI_KEYSTORE_PATH non configurato")
+            val signingPassword = System.getenv("DAI_KEYSTORE_PASSWORD")
+                ?: throw GradleException("DAI_KEYSTORE_PASSWORD non configurato")
+            storeFile = file(signingPath)
+            storePassword = signingPassword
+            keyAlias = "dai-release"
+            keyPassword = signingPassword
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = false
+        }
+    }
+
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -20,6 +43,7 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
 }
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.activity:activity-compose:1.9.3")
