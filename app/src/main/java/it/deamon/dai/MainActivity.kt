@@ -180,7 +180,7 @@ private fun DeamonApp(quickLaunch: Boolean, onExitQuick: () -> Unit, onSpeak: (S
                 pendingCallNumber != null && (
                     command == "annulla la chiamata" ||
                     command.startsWith("annulla la chiamata ") ||
-                    command == "non chiamare" || command == "annulla" ||
+                    command == "non chiamare" || command == "no" || command == "no grazie" || command == "annulla" ||
                     command == "lascia perdere"
                 ) -> {
                     pendingCallNumber = null; pendingCallName = null
