@@ -304,46 +304,112 @@ private fun DeamonApp(
         }
     }
 
-    MaterialTheme(colorScheme = darkColorScheme(primary = demonRed, background = Color(0xFF09090D), surface = Color(0xFF17171D))) {
-        if (quickLaunch) {
-            Box(Modifier.fillMaxSize().background(Color(0xE609090D)), contentAlignment = Alignment.Center) {
-                Column(
-                    Modifier.padding(24.dp).background(Color(0xFF17171D), RoundedCornerShape(28.dp)).padding(horizontal = 34.dp, vertical = 30.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Box(Modifier.size(76.dp).background(demonRed, CircleShape), contentAlignment = Alignment.Center) {
-                        Text("D", color = Color.White, fontSize = 42.sp, fontWeight = FontWeight.Black)
+    var settingsOpen by remember { mutableStateOf(false) }
+
+    MaterialTheme(colorScheme = darkColorScheme(primary = demonRed, background = Color(0xFF07080D), surface = Color(0xFF151821))) {
+        Surface(Modifier.fillMaxSize(), color = Color(0xFF07080D)) {
+            Box(Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 18.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text("D.A.I.", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                            Text("DEMON  ·  ASSISTENTE VOCALE", color = demonRed, fontSize = 10.sp, letterSpacing = 1.8.sp)
+                        }
+                        TextButton(onClick = { settingsOpen = true }) {
+                            Text("⚙", color = Color.White, fontSize = 25.sp)
+                        }
                     }
-                    Spacer(Modifier.height(12.dp))
-                    Text("D.A.I.", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                    Text("DEMON", color = demonRed, fontSize = 12.sp, letterSpacing = 3.sp)
-                    Spacer(Modifier.height(12.dp))
-                    Text(if (listening) "MICROFONO ATTIVO" else status, color = Color.White, fontSize = 12.sp)
-                }
-            }
-        } else {
-            Surface(Modifier.fillMaxSize(), color = Color(0xFF09090D)) {
-                Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Box(Modifier.size(100.dp).background(demonRed, CircleShape), contentAlignment = Alignment.Center) {
-                        Text("D", color = Color.White, fontSize = 56.sp, fontWeight = FontWeight.Black)
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    Text("D.A.I. · DEMON", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                    Text("ASSISTENTE LOCALE", color = demonRed, fontSize = 12.sp, letterSpacing = 2.sp)
-                    Spacer(Modifier.height(24.dp))
-                    Text(status, color = Color.White)
+
                     Spacer(Modifier.height(18.dp))
-                    Spacer(Modifier.height(8.dp))
-                    TextButton(onClick = {
-                        val rm = context.getSystemService(android.app.role.RoleManager::class.java)
-                        if (Build.VERSION.SDK_INT >= 29 && rm != null && rm.isRoleAvailable(android.app.role.RoleManager.ROLE_ASSISTANT))
-                            context.startActivity(rm.createRequestRoleIntent(android.app.role.RoleManager.ROLE_ASSISTANT))
-                    }) { Text("IMPOSTA COME ASSISTENTE") }
-                    TextButton(onClick = {
-                        val rm = context.getSystemService(android.app.role.RoleManager::class.java)
-                        if (Build.VERSION.SDK_INT >= 29 && rm != null && rm.isRoleAvailable(android.app.role.RoleManager.ROLE_DIALER))
-                            context.startActivity(rm.createRequestRoleIntent(android.app.role.RoleManager.ROLE_DIALER))
-                    }) { Text("IMPOSTA COME APP TELEFONO") }
+                    Text(
+                        if (listening) "TI STO ASCOLTANDO" else "INTELLIGENZA ARTIFICIALE",
+                        color = Color(0xFF9DA5B5),
+                        fontSize = 11.sp,
+                        letterSpacing = 2.sp,
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                    )
+                    Spacer(Modifier.weight(1f))
+
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Box(
+                            Modifier.size(292.dp)
+                                .background(Color(0xFF111722), CircleShape)
+                                .border(1.dp, Color(0x553F526B), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                Modifier.size(250.dp)
+                                    .border(1.dp, Color(0x887D2937), CircleShape)
+                                    .padding(13.dp)
+                                    .border(1.dp, Color(0xAAFF3945), CircleShape)
+                                    .padding(13.dp)
+                                    .background(Color(0xFF21131B), CircleShape)
+                                    .border(2.dp, demonRed, CircleShape)
+                                    .clickable {
+                                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startRecognition()
+                                        else micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text("DEMON", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+                                    Spacer(Modifier.height(8.dp))
+                                    Text("PARLA", color = demonRed, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        if (listening) "MICROFONO ATTIVO" else status,
+                        color = if (listening) demonRed else Color(0xFFB7BECC),
+                        fontSize = 12.sp,
+                        letterSpacing = 1.5.sp,
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        "TOCCA IL NUCLEO O PRONUNCIA UN COMANDO",
+                        color = Color(0xFF687386),
+                        fontSize = 9.sp,
+                        letterSpacing = 1.2.sp,
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                    )
+                    Spacer(Modifier.height(12.dp))
+                }
+
+                if (settingsOpen) {
+                    AlertDialog(
+                        onDismissRequest = { settingsOpen = false },
+                        containerColor = Color(0xFF171B25),
+                        title = { Text("IMPOSTAZIONI", color = Color.White) },
+                        text = {
+                            Column {
+                                Text("Configurazione assistente e chiamate", color = Color(0xFFB7BECC))
+                                Spacer(Modifier.height(12.dp))
+                                TextButton(onClick = {
+                                    settingsOpen = false
+                                    val rm = context.getSystemService(android.app.role.RoleManager::class.java)
+                                    if (Build.VERSION.SDK_INT >= 29 && rm != null && rm.isRoleAvailable(android.app.role.RoleManager.ROLE_ASSISTANT))
+                                        context.startActivity(rm.createRequestRoleIntent(android.app.role.RoleManager.ROLE_ASSISTANT))
+                                }) { Text("IMPOSTA COME ASSISTENTE") }
+                                TextButton(onClick = {
+                                    settingsOpen = false
+                                    val rm = context.getSystemService(android.app.role.RoleManager::class.java)
+                                    if (Build.VERSION.SDK_INT >= 29 && rm != null && rm.isRoleAvailable(android.app.role.RoleManager.ROLE_DIALER))
+                                        context.startActivity(rm.createRequestRoleIntent(android.app.role.RoleManager.ROLE_DIALER))
+                                }) { Text("IMPOSTA COME APP TELEFONO") }
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { settingsOpen = false }) { Text("CHIUDI") }
+                        }
+                    )
                 }
             }
         }
