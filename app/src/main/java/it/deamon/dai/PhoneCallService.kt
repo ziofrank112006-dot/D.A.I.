@@ -42,7 +42,11 @@ class DeamonInCallService : InCallService() {
     if (state == Call.STATE_DISCONNECTED) { DeamonCallState.call = null; CallScreenActivity.closeScreen() } else { CallScreenActivity.updateCallState(state) }
    }
   })
-  if (call.state == Call.STATE_RINGING) showIncomingCall(call)
+  if (call.state == Call.STATE_RINGING) {
+   showIncomingCall(call)
+  } else {
+   showOngoingCall()
+  }
  }
  override fun onCallRemoved(call: Call) {
   if (DeamonCallState.call === call) DeamonCallState.call = null
@@ -54,6 +58,11 @@ class DeamonInCallService : InCallService() {
 private const val INCOMING_CALL_CHANNEL = "deamon_incoming_calls"
 private const val INCOMING_CALL_NOTIFICATION = 4107
 
+private fun InCallService.showOngoingCall() {
+ val screenIntent = Intent(this, CallScreenActivity::class.java)
+  .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+ runCatching { startActivity(screenIntent) }
+}
 private fun InCallService.showIncomingCall(call: Call) {
  val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -98,12 +107,15 @@ class CallScreenActivity : Activity(), TextToSpeech.OnInitListener {
   window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
   if (android.os.Build.VERSION.SDK_INT >= 27) setShowWhenLocked(true)
   val root = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER; setPadding(28,36,28,36); setBackgroundColor(0xFF09090D.toInt()) }
-  root.addView(TextView(this).apply { text="D.A.I. · CHIAMATA IN ARRIVO"; textSize=20f; setTextColor(0xFFFF555D.toInt()); gravity=Gravity.CENTER })
+  val ringing = DeamonCallState.call?.state == Call.STATE_RINGING
+  root.addView(TextView(this).apply { text=if(ringing) "D.A.I. · CHIAMATA IN ARRIVO" else "D.A.I. · CHIAMATA IN CORSO"; textSize=20f; setTextColor(0xFFFF555D.toInt()); gravity=Gravity.CENTER })
   root.addView(TextView(this).apply { text=DeamonCallState.caller; textSize=28f; setTextColor(-1); gravity=Gravity.CENTER })
-  status=TextView(this).apply { text="Vuoi accettare o rifiutare?"; textSize=18f; setTextColor(0xFFFF7777.toInt()); gravity=Gravity.CENTER }
+  status=TextView(this).apply { text=if(ringing) "Vuoi accettare o rifiutare?" else "CHIAMATA ATTIVA"; textSize=18f; setTextColor(0xFFFF7777.toInt()); gravity=Gravity.CENTER }
   root.addView(status)
-  root.addView(button("ACCETTA") { answer() })
-  root.addView(button("RIFIUTA") { reject() })
+  if (ringing) {
+   root.addView(button("ACCETTA") { answer() })
+   root.addView(button("RIFIUTA") { reject() })
+  }
   root.addView(button("ASCOLTA COMANDO VOCALE") { listen() })
   root.addView(button("TERMINA CHIAMATA") { endCall() })
   setContentView(root)
@@ -137,7 +149,12 @@ class CallScreenActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onError(error:Int) { status.text="Non ho capito. Riprova o usa i pulsanti." }
     override fun onResults(results:Bundle?) {
      val said=results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.lowercase(Locale.ITALIAN).orEmpty()
-     when { said.contains("accetta")||said.contains("rispondi")->answer(); said.contains("rifiuta")||said.contains("riaggancia")||said.contains("stacca")->reject(); else->status.text="Di' accetta oppure rifiuta." }
+     when {
+      said.contains("stacca") || said.contains("riaggancia") || said.contains("termina") || said.contains("chiudi chiamata") -> endCall()
+      said.contains("accetta") || said.contains("rispondi") -> answer()
+      said.contains("rifiuta") -> reject()
+      else -> status.text=if(DeamonCallState.call?.state == Call.STATE_RINGING) "Di' accetta oppure rifiuta." else "Di' stacca o riaggancia per terminare."
+     }
     }
     override fun onPartialResults(partialResults:Bundle?) {}
     override fun onEvent(eventType:Int,params:Bundle?) {}
