@@ -78,7 +78,7 @@ class MainActivity : ComponentActivity() {
                 engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {}
                     override fun onDone(utteranceId: String?) {
-                        if (utteranceId == "deamon_confirm") runOnUiThread {
+                        if (utteranceId == "deamon_confirm" || utteranceId == "deamon_finish") runOnUiThread {
                             val callback = speechFinished
                             speechFinished = null
                             callback?.invoke()
@@ -105,6 +105,10 @@ class MainActivity : ComponentActivity() {
                     tts?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "deamon_confirm")
                         ?: run { speechFinished = null; after() }
                 },
+                onSpeakAndFinish = { message ->
+                    speechFinished = { finish() }
+                    tts?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "deamon_finish") ?: run { speechFinished = null; finish() }
+                },
                 onStopSpeech = { tts?.stop(); speechFinished = null }
             )
         }
@@ -114,7 +118,7 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DeamonApp(quickLaunch: Boolean, onExitQuick: () -> Unit, onSpeak: (String) -> Unit, onSpeakAndThen: (String, () -> Unit) -> Unit, onStopSpeech: () -> Unit) {
+private fun DeamonApp(quickLaunch: Boolean, onExitQuick: () -> Unit, onSpeak: (String) -> Unit, onSpeakAndThen: (String, () -> Unit) -> Unit, onSpeakAndFinish: (String) -> Unit, onStopSpeech: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("deamon", 0) }
     val contactsPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { } 
@@ -131,7 +135,7 @@ private fun DeamonApp(quickLaunch: Boolean, onExitQuick: () -> Unit, onSpeak: (S
         val number = pendingCallNumber
         if (granted && !number.isNullOrBlank()) {
             runCatching { context.startActivity(Intent(Intent.ACTION_CALL, Uri.parse("tel:" + Uri.encode(number)))) }
-                .onSuccess { status = "CHIAMATA AVVIATA"; pendingCallNumber = null; pendingCallName = null }
+                .onSuccess { status = "CHIAMATA AVVIATA"; pendingCallNumber = null; pendingCallName = null; if (quickLaunch) onExitQuick() }
                 .onFailure { status = "IMPOSSIBILE AVVIARE LA CHIAMATA"; onSpeak("Non riesco ad avviare la chiamata.") }
         } else {
             pendingCallNumber = null; pendingCallName = null
@@ -176,7 +180,7 @@ private fun DeamonApp(quickLaunch: Boolean, onExitQuick: () -> Unit, onSpeak: (S
                     command == "lascia perdere"
                 ) -> {
                     pendingCallNumber = null; pendingCallName = null
-                    status = "CHIAMATA ANNULLATA"; onSpeak("Va bene, non chiamo.")
+                    status = "CHIAMATA ANNULLATA"; if (quickLaunch) onSpeakAndFinish("Va bene, non chiamo.") else onSpeak("Va bene, non chiamo.")
                 }
                 pendingCallNumber != null -> {
                     onSpeakAndThen("Di' avvia la chiamata per confermare oppure annulla la chiamata per annullare.") { startListeningAction?.invoke() }
@@ -199,13 +203,13 @@ private fun DeamonApp(quickLaunch: Boolean, onExitQuick: () -> Unit, onSpeak: (S
                 command == "silenzio" || command == "ferma voce" || command == "stop voce" -> { onStopSpeech(); status = "SINTESI VOCALE INTERROTTA" }
                 command == "aiuto" || command == "quali comandi vocali" -> {
                     val help = "Puoi parlare normalmente con DEMON. Puoi dire: chiama seguito dal nome di un contatto o da un numero; ti chiederò conferma a voce prima di chiamare. Puoi anche dire apri impostazioni oppure silenzio."
-                    messages.add(ChatMessage("assistant", help)); onSpeak(help)
+                    messages.add(ChatMessage("assistant", help)); if (quickLaunch) onSpeakAndFinish(help) else onSpeak(help)
                 }
                 else -> {
                     messages.add(ChatMessage("user", question))
                     if (endpoint.isBlank()) {
                         val warning = "Il cervello cloud non è ancora configurato. Apri le impostazioni e inserisci l'indirizzo del server."
-                        status = "CERVELLO CLOUD NON CONFIGURATO"; messages.add(ChatMessage("assistant", warning)); onSpeak(warning)
+                        status = "CERVELLO CLOUD NON CONFIGURATO"; messages.add(ChatMessage("assistant", warning)); if (quickLaunch) onSpeakAndFinish(warning) else onSpeak(warning)
                     } else {
                         busy = true; status = "ELABORAZIONE AI IN CORSO"
                         val history = JSONArray()
@@ -216,10 +220,10 @@ private fun DeamonApp(quickLaunch: Boolean, onExitQuick: () -> Unit, onSpeak: (S
                                 busy = false
                                 if (result.first != null) {
                                     val answer = result.first!!
-                                    messages.add(ChatMessage("assistant", answer)); status = "ONLINE · MOTORE " + (result.second ?: "CLOUD"); onSpeak(answer)
+                                    messages.add(ChatMessage("assistant", answer)); status = "ONLINE · MOTORE " + (result.second ?: "CLOUD"); if (quickLaunch) onSpeakAndFinish(answer) else onSpeak(answer)
                                 } else {
                                     val error = result.second ?: "Errore di collegamento."
-                                    messages.add(ChatMessage("assistant", error)); status = "CONNESSIONE NON DISPONIBILE"; onSpeak(error)
+                                    messages.add(ChatMessage("assistant", error)); status = "CONNESSIONE NON DISPONIBILE"; if (quickLaunch) onSpeakAndFinish(error) else onSpeak(error)
                                 }
                             }
                         }
@@ -296,24 +300,14 @@ private fun DeamonApp(quickLaunch: Boolean, onExitQuick: () -> Unit, onSpeak: (S
     startListeningAction = startListening
     LaunchedEffect(quickLaunch) {
         if (quickLaunch) {
-            delay(450)
-            onSpeak("Sono DEMON. Dimmi, cosa vuoi fare?")
-            delay(1700)
-            startListening()
+            delay(300)
+            onSpeakAndThen("Sono DEMON. Dimmi, cosa vuoi fare?") { startListening() }
         }
     }
 
     MaterialTheme(colorScheme = darkColorScheme(primary = red, secondary = Color(0xFFFF7777), background = dark, surface = Color(0xFF101014))) {
         if (quickLaunch) {
-            Box(Modifier.fillMaxSize().background(Color(0xF20A0A0E)), contentAlignment = Alignment.Center) {
-                Column(Modifier.fillMaxWidth().padding(24.dp).clip(RoundedCornerShape(24.dp)).background(Color(0xFF17171D)).padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("DEAMON", color = Color(0xFFFF555D), fontSize = 25.sp, fontWeight = FontWeight.Black, letterSpacing = 5.sp)
-                    Text(status, color = Color(0xFFFF858A), fontSize = 11.sp)
-                    Spacer(Modifier.height(18.dp))
-                    Button(onClick = startListening) { Text("PARLA CON DEAMON") }
-                    TextButton(onClick = onExitQuick) { Text("CHIUDI", color = Color.LightGray) }
-                }
-            }
+            Box(Modifier.fillMaxSize().background(Color.Transparent))
         } else {
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF09090D), dark, Color(0xFF160609))))) {
             Column(Modifier.fillMaxSize().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -347,6 +341,12 @@ private fun DeamonApp(quickLaunch: Boolean, onExitQuick: () -> Unit, onSpeak: (S
             AlertDialog(onDismissRequest = { showSettings = false }, title = { Text("CERVELLO CLOUD") },
                 text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Inserisci l'indirizzo HTTPS del server DEAMON. Le chiavi AI restano sul cloud.")
+                    TextButton(onClick = {
+                        val rm = context.getSystemService(RoleManager::class.java)
+                        if (rm != null && android.os.Build.VERSION.SDK_INT >= 29 && rm.isRoleAvailable(RoleManager.ROLE_ASSISTANT))
+                            context.startActivity(rm.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT))
+                        else status = "RUOLO ASSISTENTE NON DISPONIBILE SU QUESTO ANDROID"
+                    }) { Text("IMPOSTA D.A.I. COME ASSISTENTE") }
                     TextButton(onClick = { val rm = context.getSystemService(RoleManager::class.java); if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_DIALER)) dialerRoleLauncher.launch(rm.createRequestRoleIntent(RoleManager.ROLE_DIALER)) else status = "RUOLO TELEFONO NON DISPONIBILE" }) { Text("IMPOSTA D.A.I. COME APP TELEFONO") }
                     OutlinedTextField(value = draftEndpoint, onValueChange = { draftEndpoint = it }, label = { Text("URL server HTTPS") }, singleLine = true)
                 } },
