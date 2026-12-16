@@ -143,14 +143,10 @@ private fun DeamonApp(
     val latestOnExit by rememberUpdatedState(onExit)
 
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startRecognition() else status = "PERMESSO MICROFONO NEGATO"
+        if (granted) onSpeakAndListen("Cosa posso fare?") { startRecognition() }
+        else status = "PERMESSO MICROFONO NEGATO"
     }
     val contactsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    LaunchedEffect(Unit) {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
-            contactsPermission.launch(Manifest.permission.READ_CONTACTS)
-        }
-    }
     val callPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val action = pending
         if (granted && action?.kind == "call") {
@@ -236,11 +232,17 @@ private fun DeamonApp(
         when {
             command.startsWith("chiama ") || command.startsWith("telefona a ") -> {
                 val target = command.removePrefix("telefona a ").removePrefix("chiama ").trim()
-                val number = findNumber(target) ?: target.filter { it.isDigit() || it == '+' }
-                if (number.count { it.isDigit() } >= 5) {
+                val directNumber = target.filter { it.isDigit() || it == '+' }
+                val hasContactsPermission = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+                val number = if (directNumber.count { it.isDigit() } >= 5) directNumber else if (hasContactsPermission) findNumber(target) else null
+                if (number == null && !hasContactsPermission && directNumber.count { it.isDigit() } < 5) {
+                    status = "AUTORIZZA RUBRICA"
+                    onSpeak("Per chiamare un contatto devo accedere alla rubrica. Autorizza il permesso e ripeti il comando.")
+                    contactsPermission.launch(Manifest.permission.READ_CONTACTS)
+                } else if (number != null && number.count { it.isDigit() } >= 5) {
                     pending = PendingAction("call", number, target)
                     status = "IN ATTESA DI CONFERMA"
-                    onSpeakAndListen("Vuoi procedere?") { latestStart() }
+                    onSpeakAndListen("Confermi? Di' sì, procedi oppure non procedere.") { latestStart() }
                 } else {
                     status = "CONTATTO NON TROVATO"
                     onSpeak("Non trovo il contatto. Controlla il nome nella rubrica.")
@@ -253,7 +255,7 @@ private fun DeamonApp(
                 if (app != null) {
                     pending = PendingAction("app", app.first, app.second)
                     status = "IN ATTESA DI CONFERMA"
-                    onSpeakAndListen("Vuoi procedere?") { latestStart() }
+                    onSpeakAndListen("Confermi? Di' sì, procedi oppure non procedere.") { latestStart() }
                 } else {
                     status = "APPLICAZIONE NON TROVATA"
                     onSpeak("Non trovo questa applicazione.")
@@ -294,11 +296,11 @@ private fun DeamonApp(
         onDispose { sr?.destroy(); recognizer = null }
     }
 
-    LaunchedEffect(quickLaunch) {
-        if (quickLaunch) {
-            if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                onSpeakAndListen("Dimmi.") { startRecognition() }
-            } else micPermission.launch(Manifest.permission.RECORD_AUDIO)
+    LaunchedEffect(Unit) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            onSpeakAndListen("Cosa posso fare?") { startRecognition() }
+        } else {
+            micPermission.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
 
@@ -331,10 +333,6 @@ private fun DeamonApp(
                     Spacer(Modifier.height(24.dp))
                     Text(status, color = Color.White)
                     Spacer(Modifier.height(18.dp))
-                    Button(onClick = {
-                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startRecognition()
-                        else micPermission.launch(Manifest.permission.RECORD_AUDIO)
-                    }) { Text("PARLA") }
                     Spacer(Modifier.height(8.dp))
                     TextButton(onClick = {
                         val rm = context.getSystemService(android.app.role.RoleManager::class.java)
