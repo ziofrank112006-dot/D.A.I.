@@ -96,6 +96,8 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             DeamonApp(
+                quickLaunch = intent?.action == Intent.ACTION_ASSIST || intent?.action == "android.intent.action.VOICE_COMMAND",
+                onExitQuick = { finish() },
                 onSpeak = { tts?.speak(it, TextToSpeech.QUEUE_FLUSH, null, "deamon_reply") },
                 onSpeakAndThen = { message, after ->
                     speechFinished = after
@@ -111,7 +113,7 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DeamonApp(onSpeak: (String) -> Unit, onSpeakAndThen: (String, () -> Unit) -> Unit, onStopSpeech: () -> Unit) {
+private fun DeamonApp(quickLaunch: Boolean, onExitQuick: () -> Unit, onSpeak: (String) -> Unit, onSpeakAndThen: (String, () -> Unit) -> Unit, onStopSpeech: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("deamon", 0) }
     val contactsPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { } 
@@ -276,8 +278,27 @@ private fun DeamonApp(onSpeak: (String) -> Unit, onSpeakAndThen: (String, () -> 
         else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
     startListeningAction = startListening
+    LaunchedEffect(quickLaunch) {
+        if (quickLaunch) {
+            delay(450)
+            onSpeak("Sono DEMON. Dimmi, cosa vuoi fare?")
+            delay(1700)
+            startListening()
+        }
+    }
 
     MaterialTheme(colorScheme = darkColorScheme(primary = red, secondary = Color(0xFFFF7777), background = dark, surface = Color(0xFF101014))) {
+        if (quickLaunch) {
+            Box(Modifier.fillMaxSize().background(Color(0xF20A0A0E)), contentAlignment = Alignment.Center) {
+                Column(Modifier.fillMaxWidth().padding(24.dp).clip(RoundedCornerShape(24.dp)).background(Color(0xFF17171D)).padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("DEAMON", color = Color(0xFFFF555D), fontSize = 25.sp, fontWeight = FontWeight.Black, letterSpacing = 5.sp)
+                    Text(status, color = Color(0xFFFF858A), fontSize = 11.sp)
+                    Spacer(Modifier.height(18.dp))
+                    Button(onClick = startListening) { Text("PARLA CON DEAMON") }
+                    TextButton(onClick = onExitQuick) { Text("CHIUDI", color = Color.LightGray) }
+                }
+            }
+        } else {
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF09090D), dark, Color(0xFF160609))))) {
             Column(Modifier.fillMaxSize().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xCC111116)).padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -304,6 +325,7 @@ private fun DeamonApp(onSpeak: (String) -> Unit, onSpeakAndThen: (String, () -> 
                     Text(status, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp), color = Color(0xFFFF737B), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 }
             }
+        }
         }
         if (showSettings) {
             AlertDialog(onDismissRequest = { showSettings = false }, title = { Text("CERVELLO CLOUD") },
