@@ -67,7 +67,6 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 })
-                if (quick) speakThenListen("Dimmi.")
             }
         }
         setContent {
@@ -292,7 +291,7 @@ private fun DeamonApp(
     LaunchedEffect(quickLaunch) {
         if (quickLaunch) {
             if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                startRecognition()
+                onSpeakAndListen("Dimmi.") { startRecognition() }
             } else micPermission.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
