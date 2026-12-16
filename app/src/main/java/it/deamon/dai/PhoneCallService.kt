@@ -125,7 +125,19 @@ class CallScreenActivity : Activity(), TextToSpeech.OnInitListener {
  override fun onInit(result:Int) {
   if(result==TextToSpeech.SUCCESS) {
    tts?.language=Locale.ITALIAN; tts?.setPitch(0.82f); tts?.setSpeechRate(0.95f)
-   if(!promptDone) { promptDone=true; tts?.setOnUtteranceProgressListener(object:UtteranceProgressListener() { override fun onStart(id:String?) {} override fun onDone(id:String?) { if(id=="incoming_call") runOnUiThread { listen() } } override fun onError(id:String?) { } }); tts?.speak("Ti sta chiamando "+DeamonCallState.caller+". Vuoi accettare o rifiutare?",TextToSpeech.QUEUE_FLUSH,null,"incoming_call") }
+   if(!promptDone) {
+    promptDone=true
+    tts?.setOnUtteranceProgressListener(object:UtteranceProgressListener() {
+     override fun onStart(id:String?) {}
+     override fun onDone(id:String?) { if(id=="incoming_call" || id=="ongoing_call") runOnUiThread { listen() } }
+     override fun onError(id:String?) { if(id=="incoming_call" || id=="ongoing_call") runOnUiThread { listen() } }
+    })
+    if (DeamonCallState.call?.state == Call.STATE_RINGING) {
+     tts?.speak("Ti sta chiamando "+DeamonCallState.caller+". Vuoi accettare o rifiutare?",TextToSpeech.QUEUE_FLUSH,null,"incoming_call")
+    } else {
+     tts?.speak("Chiamata in corso. Per terminare dì: DEMON, termina la chiamata.",TextToSpeech.QUEUE_FLUSH,null,"ongoing_call")
+    }
+   }
   }
  }
  private fun listen() {
@@ -162,7 +174,11 @@ class CallScreenActivity : Activity(), TextToSpeech.OnInitListener {
    sr.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply { putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM); putExtra(RecognizerIntent.EXTRA_LANGUAGE,"it-IT"); putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true) })
   }
  }
- private fun answer() { DeamonCallState.call?.answer(android.telecom.VideoProfile.STATE_AUDIO_ONLY); status.text="CHIAMATA IN CORSO" }
+ private fun answer() {
+  DeamonCallState.call?.answer(android.telecom.VideoProfile.STATE_AUDIO_ONLY)
+  status.text="CHIAMATA IN CORSO"
+  tts?.speak("Chiamata attiva. Per terminare dì: DEMON, termina la chiamata.",TextToSpeech.QUEUE_FLUSH,null,"ongoing_call")
+ }
  private fun reject() { DeamonCallState.call?.reject(false,null); finish() }
  private fun endCall() { DeamonCallState.call?.disconnect(); finish() }
  override fun onRequestPermissionsResult(requestCode:Int, permissions:Array<out String>, grantResults:IntArray) {
